@@ -40,7 +40,7 @@ and `demo_app_memory_usage_mb`.
 ## 3. Confirm Prometheus scrapes the app
 
 ```bash
-export PNODE_PORT=$(kubectl get -n default -o jsonpath="{.spec.ports[0].nodePort}" services prometheus-server)
+export PNODE_PORT=$(kubectl get -n prometheus -o jsonpath="{.spec.ports[0].nodePort}" services prometheus-server)
 export PNODE_IP=$(kubectl get nodes -o jsonpath="{.items[0].status.addresses[0].address}")
 
 # The target must appear and be "up"

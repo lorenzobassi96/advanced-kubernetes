@@ -1,0 +1,29 @@
+# Assignment - Variant A: complete the three TODOs.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: log-rotator
+spec:
+  # TODO 1: run every minute. Format: "minute hour day-of-month month day-of-week"
+  schedule: "TODO"
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          # TODO 2: give the Pods of this job the label  app=log-rotator
+          labels: {}
+        spec:
+          serviceAccountName: log-rotator
+          restartPolicy: Never
+          containers:
+            - name: rotator
+              image: alpine/k8s:1.31.2
+              command: ["sh", "-c"]
+              args:
+                - |
+                  # TODO 3: replace TODO with the label selector that matches the
+                  # Pods of your website (hint: kubectl get pods --show-labels)
+                  for pod in $(kubectl get pods -l TODO -o name); do
+                    echo "Rotating logs on $pod..."
+                    kubectl exec $pod -c nginx -- sh -c ': > /var/log/nginx/access.log'
+                  done

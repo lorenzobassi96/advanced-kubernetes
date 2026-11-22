@@ -1,5 +1,5 @@
-FROM python:3.10-slim
+FROM python:3.12-slim
 WORKDIR /app
-COPY hello_operator.py .
-RUN pip install kopf kubernetes
-CMD ["kopf", "run", "hello_operator.py"]
+RUN pip install --no-cache-dir kopf kubernetes
+COPY website_operator.py .
+CMD ["kopf", "run", "--standalone", "--all-namespaces", "website_operator.py"]

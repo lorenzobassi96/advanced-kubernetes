@@ -13,6 +13,7 @@ spec:
             value: /prometheus
       backendRefs:
         - name: prometheus-server
+          namespace: prometheus
           port: 80
 ---
 apiVersion: gateway.networking.k8s.io/v1
@@ -30,4 +31,37 @@ spec:
             value: /grafana
       backendRefs:
         - name: grafana
+          namespace: grafana
           port: 80
+---
+# The Service lives in another namespace: it must allow HTTPRoutes from
+# the `default` namespace to reference it.
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: allow-default-httproutes
+  namespace: prometheus
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: default
+  to:
+    - group: ""
+      kind: Service
+---
+# The Service lives in another namespace: it must allow HTTPRoutes from
+# the `default` namespace to reference it.
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: allow-default-httproutes
+  namespace: grafana
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: default
+  to:
+    - group: ""
+      kind: Service

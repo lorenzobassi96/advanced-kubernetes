@@ -1,6 +1,0 @@
-apiVersion: unusualfor.com/v1
-kind: Hello
-metadata:
-  name: mario
-spec:
-  name: mario

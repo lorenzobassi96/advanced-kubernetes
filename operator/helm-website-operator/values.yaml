@@ -1,5 +1,5 @@
 image:
-  repository: ghcr.io/unusualfor/hello-operator
+  repository: lorenzobassi/website-operator
   tag: latest
   pullPolicy: Always
 replicaCount: 1

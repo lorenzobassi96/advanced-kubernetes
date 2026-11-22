@@ -7,8 +7,9 @@
 4. [Module 1: Helm](#module-1-helm)
 5. [Module 2: Istio](#module-2-service-mesh)
 6. [Module 3: Telemetry](#module-3-telemetry)
-7. [Module 4: Operators](#module-4-custom-operator-lab-hello-operator)
-8. [Assignment](#assignment-telemetry)
+7. [Module 4: Operators](#module-4-custom-operator-lab-website-operator)
+8. [Assignment: Log Rotation](#assignment-log-rotation)
+   - [Bonus Assignment: Telemetry](#bonus-assignment-telemetry)
 9. [Resources](#resources)
 10. [Contributing](#contributing)
 11. [Appendix A: Kubernetes Distribution (k0s)](#appendix-a-environment-setup)
@@ -77,7 +78,7 @@ To get started with the course materials:
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/unusualfor/advanced-kubernetes.git
+   git clone https://github.com/lorenzobassi96/advanced-kubernetes.git######################################################################################################################################################################################### TO BE CHANGED
    cd advanced-kubernetes
    ```
 2. **Keep your local copy up to date:**
@@ -147,11 +148,11 @@ You can customize deployments by editing `values.yaml`, passing parameters with 
 - Steps:
   1. Using the locally provided Helm chart we can install the custom nginx application:
 	  ```bash
-	  helm install ciao-app helm/ --set customText='ciao!' -n ciao-app --create-namespace
+	  helm install ciao-app helm/ --set customText="ciao" -n ciao-app --create-namespace
 	  ```
   2. Install another version of the application:
 	  ```bash
-	  helm install hello-app helm/ --set customText='hello!' -n hello-app --create-namespace
+	  helm install hello-app helm/ --set customText="hello" -n hello-app --create-namespace
 	  ```
   3. Verify deployment:
 	  ```bash
@@ -177,7 +178,7 @@ You can customize deployments by editing `values.yaml`, passing parameters with 
 	3. Customize the *templates/configmap.yaml* by including the variable *customPage* between *<title>* and *</title>*. Use the line with `<h1>{{ .Values.customText }}</h1>` as an example.
 	4. Install with
 		```bash
-		helm install goodbye-app helm/ --set customPage='Goodbye!' --set customText='goodbye!' -n goodbye-app --create-namespace
+		helm install goodbye-app helm/ --set customPage="Goodbye" --set customText="goodbye" -n goodbye-app --create-namespace
 		```
 	   and verify the applied changes worked with:
 	   ```bash
@@ -291,7 +292,7 @@ Istio is a popular open-source service mesh that provides advanced traffic manag
 	  We will temporarily forward the Kiali service to your local machine. Ideally, this could be handled differently (e.g. Ingress, NodePort, etc.), but given the scope of the exercise and the nature of the tool (debug, not production) this is the easiest approach.
 	  
 	  ```bash
-	  kubectl port-forward -n istio-system svc/kiali 20001:20001
+	  kubectl port-forward -n istio-system svc/kiali 20001:20001 &
 	  ```
 	  The dashboard will be accessible at [http://localhost:20001](http://localhost:20001) while the terminal session is active.
 	  > **Note:** The port-forward session must remain open to access Kiali. Close the terminal or interrupt the command to stop access. If you plan to run other commands while the UI stays open, you can consider either to open another terminal shell or append *" &"* by the end of the previous command (in this case, remember to close it when done with *"fg"* command and CTRL+C).
@@ -344,29 +345,71 @@ This is a revised example out of https://istio.io/latest/docs/setup/install/mult
 #### Exercise 3: Security
 
 
-- Objective: Enable mutual TLS (mTLS) between services for secure communication
+- Objective: Make mutual TLS (mTLS) **mandatory** in the `demo` namespace and see its effect on a client outside the mesh
+- Background:
+	- Mutual TLS (mTLS) encrypts traffic between services and lets each side verify the identity of the other.
+	- Istio enables **auto mTLS** by default: two pods that both have the Envoy sidecar already talk to each other in mTLS, even if you did not configure anything.
+	- By default the namespace is in **PERMISSIVE** mode: the sidecars accept both mTLS and plain-text traffic. Plain-text traffic comes from clients that are not part of the mesh (no sidecar).
+	- A `PeerAuthentication` policy with mode **STRICT** makes mTLS mandatory: plain-text traffic is rejected.
 - Steps:
-  1. **Apply Istio PeerAuthentication policy:**
-	  - Mutual TLS (mTLS) encrypts traffic between services, ensuring both authentication and confidentiality. This is a best practice for production environments.
-	  - The PeerAuthentication policy configures Istio to require mTLS for all workloads in the namespace.
+  1. **Create a client outside the mesh:**
+	  - The `legacy` namespace is **not** labeled for injection, so its pod has no sidecar and can only talk in plain text.
+	  ```bash
+	  kubectl create namespace legacy
+	  kubectl run curl-legacy -n legacy --image=curlimages/curl --restart=Never --command -- sleep 86400
+	  kubectl wait -n legacy --for=condition=Ready pod/curl-legacy
+	  ```
+
+  2. **Call the helloworld service in a loop (terminal 1):**
+	  - Open a new terminal and leave this command running for the whole exercise. It calls the service once per second and prints the answer or the error.
+	  ```bash
+	  kubectl exec -n legacy curl-legacy -- sh -c 'while true; do curl -sS --max-time 2 helloworld.demo:5000/hello; sleep 1; done'
+	  ```
+	  - You should see answers like `Hello version: v1, instance: helloworld-v1-...`: in PERMISSIVE mode plain-text traffic is accepted.
+	  - In the Kiali Traffic Graph select both the `demo` and `legacy` namespaces. The requests arrive at `helloworld` from a node called **`unknown`**, while `curl-legacy` appears alone, with no edges. Kiali builds the graph from the data reported by the sidecars: `curl-legacy` has no sidecar, so nobody reports *who* is sending these requests.
+
+  3. **Apply the STRICT policy (terminal 2):**
 	  ```bash
 	  kubectl apply -f istio/mtls.yaml
+	  kubectl get peerauthentication -n demo
 	  ```
+	  - Look at terminal 1: after a few seconds the answers are replaced by errors like `curl: (56) Recv failure: Connection reset by peer`. The sidecar of helloworld now rejects every request that is not mTLS.
+	  - No restart is needed: Istio pushes the new policy to the sidecars on the fly.
 
-  2. **Restart deployments and generate traffic:**
-	  - Restarting the deployments ensures that the new mTLS policy is picked up by all pods.
+  4. **Check that clients inside the mesh still work (terminal 2):**
+	  - This script calls the same service from a pod of the `demo` namespace, which has a sidecar and therefore uses mTLS. Its requests are still answered.
 	  ```bash
-	  kubectl rollout restart deployment -n demo helloworld-v1 helloworld-v2
 	  istio/helloworld-traffic.sh
 	  ```
+	  - Stop it with CTRL+C.
 
-  3. **Verify encrypted communication in Kiali UI:**
-	  - In the Traffic Graph, select the Display menu and click on Badges/Security.
-	  - A lock icon will appear on the links between services, indicating that mTLS is active and traffic is encrypted.
+  5. **Bring the client into the mesh (terminal 2):**
+	  - Label the `legacy` namespace for sidecar injection. The sidecar is added only when a pod is **created**, so the client pod must be recreated.
+	  ```bash
+	  kubectl label namespace legacy istio-injection=enabled
+	  kubectl delete pod -n legacy curl-legacy
+	  kubectl run curl-legacy -n legacy --image=curlimages/curl --restart=Never --command -- sleep 86400
+	  kubectl wait -n legacy --for=condition=Ready pod/curl-legacy
+	  kubectl get pod -n legacy curl-legacy   # READY 2/2: curl + istio-proxy
+	  ```
+	  - The loop in terminal 1 stopped when the old pod was deleted. Start it again (terminal 1):
+	  ```bash
+	  kubectl exec -n legacy curl-legacy -c curl-legacy -- sh -c 'while true; do curl -sS --max-time 2 helloworld.demo:5000/hello; sleep 1; done'
+	  ```
+	  - The answers are back, even though the STRICT policy is still applied: the client now has a sidecar, so its requests travel in mTLS.
+	  - In Kiali the `unknown` node disappears after a minute and you now see an edge from **`curl-legacy`** to `helloworld`: the sidecar of the client reports its identity.
+
+  6. **Remove the policy (terminal 2):**
+	  ```bash
+	  kubectl delete -f istio/mtls.yaml
+	  ```
+	  - The loop in terminal 1 keeps working: inside the mesh, auto mTLS is used anyway, with or without the STRICT policy.
+	  - Stop the loop in terminal 1 with CTRL+C.
 
   **Troubleshooting tips:**
-  - If the lock badge does not appear, check that the PeerAuthentication policy was applied and that all pods have been restarted.
-  - Use `kubectl get peerauthentication -n demo` to verify the policy is present.
+  - If the loop in terminal 1 fails even before applying the policy, check that the `demo` pods are running (`kubectl get pods -n demo`) and that, until step 5, the `legacy` namespace has **no** `istio-injection` label (`kubectl get ns legacy --show-labels`).
+  - If in step 5 the pod shows `READY 1/1`, the sidecar was not injected: check the label on the `legacy` namespace and recreate the pod.
+  - If the requests are not rejected after applying the policy, verify that it is present with `kubectl get peerauthentication -n demo` and wait a few seconds.
   - Check pod logs and events for errors related to mTLS or sidecar injection.
 
 #### Exercise 4: Complex application traces
@@ -401,11 +444,29 @@ This is a simplified example taken from https://kiali.io/docs/tutorials/travels/
 
 	  ![Kiali Traffic Graph for the travels demo](Kiali-graph-screen.png)
 
-  4. **Check mTLS status:**
-	  - In Kiali, verify if mTLS is enabled by looking for the lock icon on service links. This should be enabled by default.
-
-  5. **Inspect available data:**
+  4. **Inspect available data:**
 	  - Inspect Traffic/Flags/Hosts/etc data for each HTTP and TCP connection.
+
+  5. **Break a Service: edit its selector:**
+	  - A Service sends traffic to the pods whose labels match its `spec.selector`. First look at the selector of the `hotels` Service and at the labels of the `hotels` pod:
+	  ```bash
+	  kubectl get svc hotels -n travel-agency -o jsonpath='{.spec.selector}{"\n"}'
+	  kubectl get pods -n travel-agency -l app=hotels --show-labels
+	  kubectl get endpointslices -n travel-agency -l kubernetes.io/service-name=hotels
+	  ```
+	  - Now edit the Service and change the selector from `app: hotels` to a label that no pod has, e.g. `app: hotelssss`:
+	  ```bash
+	  kubectl edit svc hotels -n travel-agency
+	  ```
+	  - Check again the EndpointSlice and the Service:
+	  ```bash
+	  kubectl get endpointslices -n travel-agency -l kubernetes.io/service-name=hotels
+	  kubectl describe svc hotels -n travel-agency
+	  kubectl get pods -n travel-agency -l app=hotels
+	  ```
+	  - The ENDPOINTS column of the EndpointSlice is now empty, while the `hotels` pod is still `Running`. Wait a couple of minutes and observe the Traffic Graph in Kiali (namespaces `travel-*`, *Last 1m*): look at the edge between `travels` and `hotels` and at the error percentages of the edges coming from `travel-portal`.
+	  - **Questions:** is the Service gone? is the pod gone? what does Kiali show for `hotels`, and what is different from the case where the Service is **deleted** (`kubectl delete svc hotels -n travel-agency`)?
+	  - Restore the original selector with `kubectl edit svc hotels -n travel-agency` (`app: hotels`) and check that the endpoint comes back and the traffic resumes.
 
   **Troubleshooting tips:**
   - If services do not appear in Kiali, check that all namespaces are labeled for injection and pods are healthy.
@@ -419,8 +480,9 @@ This is a simplified example taken from https://kiali.io/docs/tutorials/travels/
 To remove the sample applications and namespaces deployed for Istio labs, run:
 
 ```bash
-# Remove helloworld demo
+# Remove helloworld demo and the client used in the mTLS exercise
 kubectl delete namespace demo
+kubectl delete namespace legacy
 
 # Remove travel demo applications and namespaces
 kubectl delete namespace travel-agency
@@ -497,43 +559,52 @@ helm repo add prometheus-community https://prometheus-community.github.io/helm-c
 helm repo add grafana https://grafana.github.io/helm-charts
 helm repo update
 
-# Install Prometheus
-helm install prometheus prometheus-community/prometheus --set server.persistentVolume.enabled=false --set server.service.nodePort=30303 --set server.service.type=NodePort --set alertmanager.persistence.enabled=false --set prometheus-node-exporter.hostRootFsMount.enabled=false
+# Install Prometheus (in its own namespace)
+helm install prometheus prometheus-community/prometheus -n prometheus --create-namespace --set server.persistentVolume.enabled=false --set server.service.nodePort=30303 --set server.service.type=NodePort --set alertmanager.persistence.enabled=false --set prometheus-node-exporter.hostRootFsMount.enabled=false
 
-# Install Grafana
-helm install grafana grafana/grafana --set adminPassword=admin --set service.type=NodePort --set service.nodePort=30405
+# Install Grafana (in its own namespace)
+helm install grafana grafana/grafana -n grafana --create-namespace --set adminPassword=admin --set service.type=NodePort --set service.nodePort=30405
 ```
 
 > **Security Note:** The default Grafana credentials are `admin` / `admin`. Change these in production environments to prevent unauthorized access.
 
+Prometheus and Grafana live in two separate namespaces (`prometheus` and `grafana`), so every command that targets them needs the `-n` flag.
+
 Verify installation:
 
 ```bash
-kubectl get pods
-helm list
+kubectl get pods -n prometheus
+kubectl get pods -n grafana
+helm list -A
 ```
 
 If Prometheus and Grafana pods are not running, check their logs and events:
 ```bash
-kubectl logs <pod-name>
-kubectl describe pod <pod-name>
+kubectl logs <pod-name> -n <namespace>
+kubectl describe pod <pod-name> -n <namespace>
 ```
 
 Retrieve how to access Prometheus and Grafana services:
 
 ```bash
 # Get the Prometheus server URL by running these commands in the same shell:
-export PNODE_PORT=$(kubectl get --namespace default -o jsonpath="{.spec.ports[0].nodePort}" services prometheus-server)
-export PNODE_IP=$(kubectl get nodes --namespace default -o jsonpath="{.items[0].status.addresses[0].address}")
+export PNODE_PORT=$(kubectl get --namespace prometheus -o jsonpath="{.spec.ports[0].nodePort}" services prometheus-server)
+export PNODE_IP=$(kubectl get nodes -o jsonpath="{.items[0].status.addresses[0].address}")
 echo "Prometheus UI: http://$PNODE_IP:$PNODE_PORT"
 
 # Get the Grafana URL to visit by running these commands in the same shell:
-export GNODE_PORT=$(kubectl get --namespace default -o jsonpath="{.spec.ports[0].nodePort}" services grafana)
-export GNODE_IP=$(kubectl get nodes --namespace default -o jsonpath="{.items[0].status.addresses[0].address}")
+export GNODE_PORT=$(kubectl get --namespace grafana -o jsonpath="{.spec.ports[0].nodePort}" services grafana)
+export GNODE_IP=$(kubectl get nodes -o jsonpath="{.items[0].status.addresses[0].address}")
 echo "Grafana UI: http://$GNODE_IP:$GNODE_PORT"
 ```
 
 If you cannot access the UIs, check that your cluster nodes are reachable and that NodePort services are correctly exposed.
+
+> **WSL2 note:** the cluster runs inside the WSL virtual machine, so `PNODE_IP` is the WSL IP address (it changes every time WSL restarts, so re-run the commands above after a reboot). It is normally reachable from the Windows browser, but `localhost:<nodePort>` is not guaranteed to work. If the IP does not respond, use a port-forward and open `localhost` instead (keep each command running in its own terminal):
+> ```bash
+> kubectl port-forward -n prometheus svc/prometheus-server 9090:80   # http://localhost:9090
+> kubectl port-forward -n grafana svc/grafana 3000:80                # http://localhost:3000
+> ```
 
 ### Exercise 2: Setting Up Telemetry in Grafana
 
@@ -558,31 +629,31 @@ If you cannot access the UIs, check that your cluster nodes are reachable and th
 	  - You can also retrieve the actual Grafana credentials from the `grafana` secret:
 		```bash
 		# Grafana username
-		kubectl get secrets grafana -o json | jq -r '.data."admin-user"' | base64 -d
+		kubectl get secrets grafana -n grafana -o json | jq -r '.data."admin-user"' | base64 -d
 
 		# Grafana password
-		kubectl get secrets grafana -o json | jq -r '.data."admin-password"' | base64 -d
+		kubectl get secrets grafana -n grafana -o json | jq -r '.data."admin-password"' | base64 -d
 		```
 
   4. **Add Prometheus as a Data Source in Grafana**
-	  - In Grafana, go to **Connection → Data Sources → Add data source**.
+	  - In Grafana, go to **Connection → View configured data sources → Add data source**.
 	  - Select **Prometheus**.
-	  - Set the URL to the Prometheus address found above.
+	  - Set the URL to the in-cluster address of the Prometheus Service. Since Prometheus lives in a different namespace than Grafana, the short name `prometheus-server` is not enough: use the full DNS name `http://prometheus-server.prometheus.svc.cluster.local` (format: `<service>.<namespace>.svc.cluster.local`).
 	  - Click **Save & Test**. It should return that Prometheus was successfully queried.
 
   5. **Import Kubernetes Monitoring Dashboards**
-	  - Use the following ready-made dashboards for cluster and node monitoring.
+	  - This step is done in the **Grafana** UI (not Prometheus). Import each dashboard listed below as follows:
+		 1. Go to **Dashboards → Create Dashboard**, then click **Import dashboard**.
+		 2. Enter the dashboard ID (see below) and click **Load**.
+		 3. Select your Prometheus data source.
+		 4. Click **Import**.
+	  - Ready-made dashboards for cluster and node monitoring:
 	  - **Kubernetes Cluster Monitoring Dashboard:**
 		 - Dashboard ID: `6417`
 		 - Source: https://grafana.com/grafana/dashboards/6417
 	  - **Node Exporter Full Dashboard:**
 		 - Dashboard ID: `1860`
 		 - Source: https://grafana.com/grafana/dashboards/1860
-	  - To import:
-		 1. In Grafana, click **Dashboards → Import**.
-		 2. Enter the dashboard ID (`6417` or `1860`) and click **Load**.
-		 3. Select your Prometheus data source.
-		 4. Click **Import**.
 	  - You should now be able to visualize the dashboards and the metrics being collected.
 
   6. **Explore Cluster Metrics**
@@ -598,11 +669,6 @@ If you cannot access the UIs, check that your cluster nodes are reachable and th
   - If Prometheus targets are not showing up or are down, check the Prometheus configuration and pod logs.
   - If Grafana login fails, reset the admin password using Helm or check the pod logs for errors.
   - If NodePort services are not accessible, verify your cluster networking and firewall settings.
-
-  **Advanced exploration (optional):**
-  - Configure custom scrape jobs in Prometheus for additional applications.
-  - Add Loki for log aggregation and visualize logs in Grafana.
-  - Explore distributed tracing with Jaeger or Tempo for deeper insights into request flows.
 
 ---
 
@@ -694,13 +760,13 @@ Instead of exposing each service on its own NodePort, we can put both UIs behind
 	 - Prometheus additionally needs its full **external URL** (`--web.external-url`, set via `server.baseURL`); otherwise its UI redirects to `/query` at the root and loses the `/prometheus` prefix (you would get a 404). Use the IP you pinned for the Gateway in [telemetry/gateway.yaml](telemetry/gateway.yaml).
 	 ```bash
 	 # Grafana served under /grafana
-	 helm upgrade grafana grafana/grafana --reuse-values \
+	 helm upgrade grafana grafana/grafana -n grafana --reuse-values \
 	   --set "grafana\.ini.server.serve_from_sub_path=true" \
 	   --set "grafana\.ini.server.root_url=%(protocol)s://%(domain)s/grafana"
 
 	 # Prometheus served under /prometheus (route-prefix + external-url)
 	 # Replace 172.24.223.240 with the IP you pinned in telemetry/gateway.yaml
-	 helm upgrade prometheus prometheus-community/prometheus --reuse-values \
+	 helm upgrade prometheus prometheus-community/prometheus -n prometheus --reuse-values \
 	   --set server.prefixURL=/prometheus \
 	   --set server.baseURL=http://172.24.223.240/prometheus
 	 ```
@@ -713,7 +779,7 @@ Instead of exposing each service on its own NodePort, we can put both UIs behind
 	 ```
 
 5. **Create the HTTPRoutes for each path:**
-	 - Each route forwards a path prefix to the corresponding backend Service (both live in the `default` namespace and listen on port `80`). The two routes are defined in [telemetry/httproutes.yaml](telemetry/httproutes.yaml).
+	 - Each route forwards a path prefix to the corresponding backend Service (they live in the `prometheus` and `grafana` namespaces and listen on port `80`). The routes are in the `default` namespace, next to the Gateway, so a route pointing to a Service in another namespace is only allowed if that namespace explicitly agrees: this is what a **ReferenceGrant** does. The routes and the two grants are defined in [telemetry/httproutes.yaml](telemetry/httproutes.yaml).
 	 ```bash
 	 kubectl apply -f telemetry/httproutes.yaml
 	 ```
@@ -734,7 +800,7 @@ Instead of exposing each service on its own NodePort, we can put both UIs behind
 - If the `Gateway` stays `Not Programmed`, ensure the Gateway API CRDs are installed (step 1) and that Istio is running (`kubectl get pods -n istio-system`).
 - If `telemetry-gateway-istio` shows `EXTERNAL-IP: <pending>`, MetalLB is missing or its pool is wrong: verify the pods in `metallb-system` are running and that the pool range in [telemetry/metallb-pool.yaml](telemetry/metallb-pool.yaml) matches your node subnet.
 - If a page loads but assets are broken or you get redirect loops, re-check the sub-path settings in step 3 (`serve_from_sub_path` / `root_url` for Grafana, `server.prefixURL` for Prometheus).
-- Inspect route status with `kubectl describe httproute grafana` and `kubectl describe httproute prometheus`.
+- Inspect route status with `kubectl describe httproute grafana` and `kubectl describe httproute prometheus`. If a route shows `RefNotPermitted`, the ReferenceGrant in the backend namespace is missing (`kubectl get referencegrant -A`).
 
 **Clean up (optional):**
 Tear down in reverse order of creation — routes and gateway first, then the Helm releases, and finally MetalLB and the Gateway API CRDs if you no longer need them.
@@ -760,101 +826,161 @@ kubectl delete -f https://github.com/kubernetes-sigs/gateway-api/releases/downlo
 
 
 ### Overview
-This module introduces Kubernetes operators by building and deploying a custom operator using Python and Kopf. Operators are controllers that automate complex tasks in Kubernetes, such as managing stateful applications, backups, upgrades, and custom workflows. They extend Kubernetes with domain-specific logic and enable powerful automation.
+This module introduces Kubernetes operators by deploying a custom operator written in Python with the Kopf framework. Operators are controllers that automate complex tasks in Kubernetes, such as managing stateful applications, backups, upgrades, and custom workflows. They extend Kubernetes with domain-specific logic.
 
 #### Why Kopf?
-Kopf is a Python framework that makes writing Kubernetes operators simple and approachable for developers familiar with Python. It abstracts away much of the boilerplate required for custom controllers, allowing you to focus on your business logic.
+Kopf is a Python framework that makes writing Kubernetes operators simple and approachable. It abstracts away much of the boilerplate required for custom controllers, allowing you to focus on your business logic.
 Note: While Kopf makes operator development accessible in Python, the majority of production-grade Kubernetes operators are written in Go, which is the native language of Kubernetes and its ecosystem. Python is great for learning and rapid prototyping, but Go is preferred for performance, maintainability, and community support in large-scale deployments.
 
-#### What is the Hello Operator?
-The Hello operator is a simple, educational Kubernetes operator written in Python using the Kopf framework. It watches for custom resources of type `Hello` in your cluster, which clearly is not a default Kubernetes resource. When a `Hello` resource is created, updated, or deleted, the operator automatically reconciles the desired state by creating, updating, or removing a corresponding ConfigMap containing a personalized greeting message.
+#### What is the Website Operator?
+Creating a website on Kubernetes normally means writing a ConfigMap (the page), a Deployment (nginx) and a Service by hand. The Website operator hides all of this behind a **single custom resource** of type `Website`, which is clearly not a default Kubernetes resource:
 
-This operator demonstrates:
-- How to react to Kubernetes resource events (create, update, delete)
-- How to implement reconciliation logic
-- How to use RBAC for secure operation (minimal permissions for demo purposes)
-- How to package and deploy an operator as a container with Helm
+```yaml
+apiVersion: unibo.it/v1
+kind: Website
+metadata:
+  name: demo
+spec:
+  title: "My first site"
+  message: "Created by an operator!"
+  color: "lightblue"
+```
 
-This lab provides a hands-on introduction to the operator pattern and automation in Kubernetes, showing how you can extend the platform with custom controllers.
+For every `Website` the operator creates and keeps in sync a ConfigMap, a Deployment and a Service. If somebody deletes or changes them by hand, the operator puts them back as described in the `Website` (this is the **reconciliation loop**).
+
+This module demonstrates:
+- What a CRD is and how it defines the "shape" of a custom resource
+- How an operator reacts to Kubernetes resources and reconciles the desired state
+- How RBAC limits what an operator can do
+- How to package and deploy an operator with Helm
 
 ### Learning Objectives
 - Understand the operator pattern in Kubernetes and its real-world applications
-- Deploy the operator as a pod and manage Custom Resource Definitions (CRDs) using Helm
-- Work with the Custom Resources (CR) and see the reconciliation loop
+- Deploy an operator and its CRD with Helm
+- Create custom resources and observe the reconciliation loop
+- Extend a CRD to expose new features of the operator (replicas, logging sidecar)
 
 ### Lab Steps
 
-
 #### 1. Install the Operator with Helm
 ```bash
-helm install hello-operator operator/helm-hello-operator
+helm install website-operator operator/helm-website-operator --set image.tag=2026 -n website-operator --create-namespace
 ```
-*This will also apply the CRD automatically.*
+*This also applies the CRD found in `operator/helm-website-operator/crds/`.*
+
+> **Why `--set image.tag=2026`?** The default values of the chart (`operator/helm-website-operator/values.yaml`) use the image tag `latest`. For this class you must override that value at install time to use the tag `2026`. Any value of `values.yaml` can be overridden this way, without editing the file.
 
 > **What is a CRD?**
-> A Custom Resource Definition (CRD) extends the Kubernetes API to allow you to create and manage new resource types, such as `Hello`. The operator watches for these resources and acts on them.
+> A Custom Resource Definition (CRD) extends the Kubernetes API with a new resource type, such as `Website`. It describes which fields the new resource has (its *schema*). The CRD alone does nothing: the **operator** is the program that watches these resources and acts on them.
 
-#### 2. Verify Operator Pod and Functionality
-Check the operator pod:
+Check the operator pod and the new resource type:
 ```bash
-kubectl get pods -l app=hello-operator
+kubectl get pods -l app=website-operator -n website-operator
+kubectl get crd websites.unibo.it
 ```
 
-#### 3. Create a Custom Resource
+#### 2. Create your first website
 ```bash
-kubectl apply -f operator/hello-mario.yaml
+kubectl apply -f operator/examples/website-demo.yaml -n website-operator
+kubectl get websites -n website-operator
+```
+(`ws` is a shortcut for `websites`.) After a few seconds the `READY` column shows `1/1`.
+
+Look at what the operator created for you:
+```bash
+kubectl get configmap,deployment,service,pods -l app=website -n website-operator
+```
+Open the website. Either use the ClusterIP of the service (in the `website-operator` namespace):
+```bash
+CLUSTER_IP=$(kubectl get svc demo -n website-operator -o jsonpath='{.spec.clusterIP}')
+curl http://$CLUSTER_IP
+```
+or forward a local port and open <http://localhost:8080> in your browser:
+```bash
+kubectl port-forward svc/demo 8080:80 -n website-operator
 ```
 
-Check the custom resource you just created:
+#### 3. Watch the reconciliation loop
+Read the operator logs:
 ```bash
-kubectl get hello
+kubectl logs -l app=website-operator -n website-operator
 ```
 
-#### 4. Check operator reconciliation cycle
-Read the operator logs to see the reconciliation loop happening for the Hello resource created above:
+Now change the website: edit `message` or `color` in `operator/examples/website-demo.yaml` and run `kubectl apply -f operator/examples/website-demo.yaml -n website-operator` again. The page changes without you touching nginx.
+
+Then try to break it. Delete the Deployment by hand and wait about 20 seconds:
 ```bash
-kubectl logs $(kubectl get pods -l app=hello-operator -o jsonpath="{.items[0].metadata.name}")
+kubectl delete deployment demo -n website-operator
+kubectl get deployment demo -w -n website-operator
 ```
+The operator puts it back. This is what makes operators powerful: you declare *what* you want, the operator takes care of *how* to keep it true.
 
-Check the ConfigMap created by the operator:
+#### 4. Exercise: more replicas (modify the CRD)
+Add `replicas: 3` under `spec:` in `operator/examples/website-demo.yaml` and apply it:
 ```bash
-kubectl get configmap -l app=hello-operator -o yaml
+kubectl apply -f operator/examples/website-demo.yaml -n website-operator
 ```
+Kubernetes rejects it with an error like `unknown field "spec.replicas"`. The CRD schema does not know the field yet, so it is not allowed.
 
-#### 4. Update the Hello resource (or add another Hello resource) and observe reconciliation.
-Copy the custom resource:
+Open `operator/helm-website-operator/crds/website-crd.yaml`, find the `TODO (Step 2)` comment and replace it with the following (indentation matters: it must be aligned with `title`, `message` and `color`):
+```yaml
+                replicas:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+```
+Helm installs the files in `crds/` only the first time, so apply the CRD yourself, then retry:
 ```bash
-cp operator/hello-mario.yaml operator/hello-$USER.yaml
-# Modify operator/hello-$USER.yaml
-kubectl apply -f operator/hello-$USER.yaml
+kubectl apply -f operator/helm-website-operator/crds/website-crd.yaml
+kubectl apply -f operator/examples/website-demo.yaml -n website-operator
+kubectl get websites -n website-operator
+kubectl get pods -l app=website,website=demo -n website-operator
 ```
+You should now see three pods. The operator already knew how to handle `replicas`: the CRD was the only missing piece.
 
-Check operator logs, ConfigMap and the custom resource as per Step 3.
-You should now see that the Hello resource creation resulted in another reconciliation cycle.
+Extra: set `replicas: 10` and read the error message. Why is it rejected?
 
-#### 5. Delete the Hello resource and observe reconciliation.
+#### 5. Exercise: logging sidecar (modify the CRD)
+The operator can also add a **sidecar container** to every pod of the website. A sidecar is a second container running next to nginx in the same pod. Here nginx writes its access log to a file and the sidecar prints it with `tail -F`, so that you can read it with `kubectl logs -n website-operator`.
+
+Do the same as in Step 4: find `TODO (Step 3)` in the CRD and add the `logging` field:
+```yaml
+                logging:
+                  type: object
+                  properties:
+                    enabled:
+                      type: boolean
+```
+Apply the CRD, then add this to `spec:` of your `Website` and apply it:
+```yaml
+  logging:
+    enabled: true
+```
+Check that each pod now has 2 containers (`READY 2/2`), generate some visits and read the access log of the sidecar:
 ```bash
-kubectl delete hellos.unusualfor.com --all
+kubectl get pods -l app=website,website=demo -n website-operator
+POD=$(kubectl get pods -l app=website,website=demo -o jsonpath='{.items[0].metadata.name}' -n website-operator)
+POD_IP=$(kubectl get pod $POD -o jsonpath='{.status.podIP}' -n website-operator)
+for i in 1 2 3; do curl -s -o /dev/null http://$POD_IP; done
+kubectl logs $POD -c log-sidecar -n website-operator
 ```
-
-Check operator logs, ConfigMap and the custom resource as per Step 3.
-You should now see that the Hello resource deletion resulted in another reconciliation cycle.
 
 #### 6. Clean Up
-To remove the operator and all resources:
 ```bash
-helm uninstall hello-operator
-kubectl delete crd hellos.unusualfor.com
+kubectl delete websites --all -n website-operator
+helm uninstall website-operator -n website-operator
+kubectl delete crd websites.unibo.it
 ```
+Note that everything the operator created (ConfigMap, Deployment, Service) disappears together with the `Website`: the operator marks them as "owned" by it.
 
 **Troubleshooting tips:**
 - If the operator pod does not start, check its logs and events:
 	```bash
-	kubectl logs <pod-name>
-	kubectl describe pod <pod-name>
+	kubectl logs -l app=website-operator -n website-operator
+	kubectl describe pod -l app=website-operator -n website-operator
 	```
-- If the ConfigMap is not created, ensure the operator is running and the custom resource was applied correctly.
-- If you see RBAC errors, review the operator’s Role and RoleBinding for necessary permissions.
+- If nothing is created, ensure the operator is running and the `Website` was applied without errors.
+- If you see RBAC errors in the operator logs, review `operator/helm-website-operator/templates/rbac.yaml`.
 
 ### Operator Recap: Why Operators Matter
 
@@ -866,28 +992,122 @@ Kubernetes operators automate the management of complex applications and resourc
 - Integrate domain-specific knowledge into cluster operations
 - Improve reliability and reduce manual intervention
 
-**General Kubernetes Usefulness:**
-Operators are essential for running stateful, complex, or domain-specific workloads in Kubernetes. They allow you to:
-- Package operational knowledge as code
-- Respond automatically to changes in resources
-- Manage custom resources beyond built-in Kubernetes objects
-
 **Telco/Enterprise Example:**
 In telco and enterprise environments, operators can manage network functions, databases, or middleware, ensuring high availability, automated failover, and seamless upgrades.
 
 **Lab Takeaway:**
-By building and deploying a custom operator, you learned how to:
-- Define a Custom Resource Definition (CRD)
-- Write reconciliation logic using Kopf (Python)
-- Package and deploy the operator with Helm
-- Secure the operator with RBAC
-- Observe automated resource management in action
-
-Operators are a powerful pattern for cloud-native automation and are widely used in production Kubernetes environments. By completing this module, you learned how to extend Kubernetes with custom automation using operators and CRDs.
+You deployed an operator, used a CRD to create a website with one small YAML, watched the operator heal what you deleted, and extended the CRD to scale the site and add a logging sidecar. Operators are widely used in production Kubernetes environments to turn operational knowledge into code.
 
 ---
 
-## Assignment: Telemetry
+## Assignment: Log Rotation
+
+**Objective:** Your websites now write access logs, and logs only grow. Make Kubernetes clean them up periodically, and check that it works.
+
+You will work with a **CronJob**: a standard Kubernetes resource (no CRD needed) that starts a Job on a schedule, like `cron` on Linux.
+
+**Prerequisites:**
+- The operator is installed and a `Website` named `demo` is running with `replicas: 2` and `logging.enabled: true` (end of [Module 4](#module-4-custom-operator-lab-website-operator))
+
+**1. Generate some traffic**
+
+The access log is empty without visitors. Start a pod that visits the `demo` website every 2 seconds:
+```bash
+kubectl apply -f assignment/traffic-generator.yaml -n website-operator
+```
+Check that the log is growing (it prints a new line every 2 seconds):
+```bash
+POD=$(kubectl get pods -l app=website,website=demo -o jsonpath='{.items[0].metadata.name}' -n website-operator)
+kubectl logs $POD -c log-sidecar -f -n website-operator
+```
+(Ctrl+C to stop.)
+
+**2. Choose your path**
+
+Read both options with your instructor and do the one you were given.
+
+### Option A: write the CronJob yourself
+
+The Job must enter every pod of your website and empty the access log. It needs the permission to do that, which is provided in `assignment/rbac.yaml`:
+```bash
+kubectl apply -f assignment/rbac.yaml -n website-operator
+```
+
+Open `assignment/log-rotator-cronjob.yaml` and complete the three `TODO`s:
+1. **`schedule`**: run it every minute. A cron expression has 5 fields: `minute hour day-of-month month day-of-week`. For example `*/5 * * * *` means *every 5 minutes*, and `0 3 * * *` means *every day at 03:00*.
+2. **`labels`** of the pods created by the Job: `app: log-rotator`.
+3. **Label selector** (`-l`) used by the Job to find the pods of your website. Look at the labels set by the operator with:
+	```bash
+	kubectl get pods --show-labels -n website-operator
+	```
+	A selector with several labels is written `-l key1=value1,key2=value2`. Use the labels that identify **your** website only.
+
+Apply it:
+```bash
+kubectl apply -f assignment/log-rotator-cronjob.yaml -n website-operator
+```
+
+### Option B: let the operator create the CronJob
+
+Here you do not write the CronJob. You teach the CRD about it.
+
+In the `logging` section of `operator/helm-website-operator/crds/website-crd.yaml` add a second field next to `enabled`:
+```yaml
+                    rotateEvery:
+                      type: string
+```
+Apply the CRD, then set a schedule in your `Website`:
+```yaml
+  logging:
+    enabled: true
+    rotateEvery: "* * * * *"
+```
+Apply the `Website` and find the CronJob that the operator created for you (`kubectl get cronjob -n website-operator`).
+Then change `rotateEvery` to run every 2 minutes and check that the CronJob changes accordingly. Which labels does the operator put on the CronJob and on its pods? (`kubectl get cronjob,pods --show-labels -n website-operator`)
+
+**3. Verify that it works (both options)**
+
+Wait for the next minute and check:
+```bash
+kubectl get cronjob -n website-operator
+kubectl get jobs -n website-operator
+kubectl get pods -n website-operator
+```
+Read the logs of the pod of the Job (not of the website):
+```bash
+kubectl logs -l app=log-rotator -n website-operator          # Option A
+kubectl logs -l app=website-log-rotator -n website-operator # Option B
+```
+You should see the message `Rotating logs on pod/...`. Then watch the access log of the website:
+```bash
+kubectl logs $POD -c log-sidecar -f -n website-operator
+```
+Timestamps keep going, but older entries are gone after each rotation. Check how many lines are left in the file:
+```bash
+kubectl exec $POD -c nginx -n website-operator -- wc -l /var/log/nginx/access.log
+```
+
+**4. Questions to answer in your report**
+- Which labels did you use and why? What happens if the selector matches no pod?
+- Change the schedule to every 2 minutes. How did you check it was applied?
+- Why does the Job need a ServiceAccount and a Role (`kubectl auth can-i`)?
+- Scale the website to 3 replicas. Does the rotation also clean the new pod, without any change to the Job? Why?
+
+**Troubleshooting tips:**
+- The Job pod stays in `Error`: read its logs with `kubectl logs <job-pod> -n website-operator`.
+- `Rotating logs` is never printed: the selector probably matches no pod (`kubectl get pods -l <your selector> -n website-operator`).
+- Jobs are not created: check the `schedule` (`kubectl describe cronjob log-rotator -n website-operator`).
+
+**Clean Up:**
+```bash
+kubectl delete -f assignment/traffic-generator.yaml -n website-operator
+kubectl delete cronjob log-rotator --ignore-not-found -n website-operator
+kubectl delete -f assignment/rbac.yaml --ignore-not-found -n website-operator
+```
+
+---
+
+## Bonus Assignment: Telemetry
 
 
 **Objective:** Deploy a custom telemetry app, ensure Prometheus scrapes its metrics, and create a Grafana dashboard for visualization and analysis.
@@ -925,8 +1145,8 @@ Operators are a powerful pattern for cloud-native automation and are widely used
 4. **Check Prometheus targets:**
 	 - Prometheus is exposed via NodePort. Retrieve the Prometheus server URL:
 		 ```bash
-		 export PNODE_PORT=$(kubectl get --namespace default -o jsonpath="{.spec.ports[0].nodePort}" services prometheus-server)
-		 export PNODE_IP=$(kubectl get nodes --namespace default -o jsonpath="{.items[0].status.addresses[0].address}")
+		 export PNODE_PORT=$(kubectl get --namespace prometheus -o jsonpath="{.spec.ports[0].nodePort}" services prometheus-server)
+		 export PNODE_IP=$(kubectl get nodes -o jsonpath="{.items[0].status.addresses[0].address}")
 		 echo "Prometheus UI: http://$PNODE_IP:$PNODE_PORT"
 		 ```
 	 - Query Prometheus targets to confirm your app appears in `activeTargets` and is `up`:

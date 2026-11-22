@@ -1,0 +1,10 @@
+apiVersion: unibo.it/v1
+kind: Website
+metadata:
+  name: demo
+  namespace: website-operator
+spec:
+  title: "My first website"
+  message: "Created by an operator!"
+  color: "lightblue"
+

@@ -2,3 +2,6 @@ istio-*
 hello-*
 demo-app-*
 test-*
+__pycache__/
+solution*
+lbassi

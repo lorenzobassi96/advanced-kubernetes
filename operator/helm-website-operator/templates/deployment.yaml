@@ -1,18 +1,18 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: hello-operator
+  name: website-operator
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:
-      app: hello-operator
+      app: website-operator
   template:
     metadata:
       labels:
-        app: hello-operator
+        app: website-operator
     spec:
-      serviceAccountName: hello-operator
+      serviceAccountName: website-operator
       containers:
         - name: operator
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
