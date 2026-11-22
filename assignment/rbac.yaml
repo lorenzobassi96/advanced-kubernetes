@@ -28,3 +28,4 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: log-rotator
+    namespace: website-operator

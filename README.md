@@ -1002,31 +1002,80 @@ You deployed an operator, used a CRD to create a website with one small YAML, wa
 
 ## Assignment: Log Rotation
 
-**Objective:** Your websites now write access logs, and logs only grow. Make Kubernetes clean them up periodically, and check that it works.
+**Objective:** Your websites now write access logs, and logs only grow. Clean them up periodically in **three different ways**, check that each one works, and then compare them.
 
-You will work with a **CronJob**: a standard Kubernetes resource (no CRD needed) that starts a Job on a schedule, like `cron` on Linux.
+| Part | Who runs the rotation | Where it is defined |
+|------|-----------------------|---------------------|
+| 1 | `cron` on your Linux machine | a line in your `crontab` |
+| 2 | a Kubernetes **CronJob** that you write | a YAML file you apply |
+| 3 | a Kubernetes **CronJob** created by the **operator** | one field of the `Website` |
+
+All three do the same thing: find the pods of the website and empty their access log with `kubectl exec`. What changes is **where** the automation lives and **who** has to set it up.
 
 **Prerequisites:**
-- The operator is installed and a `Website` named `demo` is running with `replicas: 2` and `logging.enabled: true` (end of [Module 4](#module-4-custom-operator-lab-website-operator))
+- The operator is installed and a `Website` named `demo` is running in the `website-operator` namespace with `replicas: 2` and `logging.enabled: true` (end of [Module 4](#module-4-custom-operator-lab-website-operator))
+- Commands are run from the root of the repository, cloned in your home directory (`~/advanced-kubernetes`)
 
-**1. Generate some traffic**
+### Step 0: Generate some traffic
 
 The access log is empty without visitors. Start a pod that visits the `demo` website every 2 seconds:
 ```bash
 kubectl apply -f assignment/traffic-generator.yaml -n website-operator
 ```
-Check that the log is growing (it prints a new line every 2 seconds):
+Check that the log is growing (it prints a new line every 2 seconds, Ctrl+C to stop):
 ```bash
 POD=$(kubectl get pods -l app=website,website=demo -o jsonpath='{.items[0].metadata.name}' -n website-operator)
 kubectl logs $POD -c log-sidecar -f -n website-operator
 ```
-(Ctrl+C to stop.)
 
-**2. Choose your path**
+**How to check that a rotation happened (all parts).** Count the lines in the access log of a pod: the number grows by about one line every 2 seconds and drops back to (almost) zero after each rotation.
+```bash
+kubectl exec $POD -c nginx -n website-operator -- wc -l /var/log/nginx/access.log
+```
 
-Read both options with your instructor and do the one you were given.
+Do the three parts **in order**, and stop each one before starting the next, so that you always know who did the rotation.
 
-### Option A: write the CronJob yourself
+### Part 1: Linux cron (outside Kubernetes)
+
+`cron` is the classic Linux scheduler: a background service that runs commands at fixed times. Each user has a **crontab**, a list of lines in the form `<schedule> <command>`. A schedule has 5 fields: `minute hour day-of-month month day-of-week`. For example `*/5 * * * *` means *every 5 minutes*, and `0 3 * * *` means *every day at 03:00*.
+
+1. **Install and start cron** (it is not installed by default on Debian/Ubuntu):
+	```bash
+	sudo apt-get update && sudo apt-get install -y cron
+	sudo service cron start
+	sudo service cron status
+	```
+	> **WSL note:** WSL does not always start services by itself. After `wsl --shutdown` or a reboot of Windows, run `sudo service cron start` again, otherwise nothing will be executed.
+
+2. **Look at the script** [assignment/host-log-rotator.sh](assignment/host-log-rotator.sh). It runs on your machine and uses your `kubectl` to reach the cluster. Note the `PATH` and `KUBECONFIG` lines: cron starts commands with an almost empty environment, and without them `kubectl` would not be found. Run it once by hand to check that it works:
+	```bash
+	./assignment/host-log-rotator.sh
+	```
+
+3. **Schedule it.** Open your crontab (the first time you may be asked to choose an editor: `nano` is the simplest):
+	```bash
+	crontab -e
+	```
+	Add this line at the end, replacing `TODO` with a schedule that runs **every minute**, then save and exit:
+	```
+	TODO $HOME/advanced-kubernetes/assignment/host-log-rotator.sh >> $HOME/log-rotator.log 2>&1
+	```
+	`>> $HOME/log-rotator.log 2>&1` appends everything the script prints (and its errors) to a file, because a cron job has no terminal to print to.
+
+4. **Verify.** Check that the line is there, wait for the next minute and read the log of the rotation, then check the access log as shown in Step 0:
+	```bash
+	crontab -l
+	tail -f ~/log-rotator.log      # Ctrl+C to stop
+	```
+	You should see `Rotating logs on pod/demo-...` once per minute for each pod.
+
+5. **Stop it** before moving on: run `crontab -e` again and delete the line (or put a `#` in front of it).
+
+> **Think about it:** this works because your cluster has a single node and your machine has `kubectl` configured. Who would install this on a real cluster? On which machine? What happens if that machine is switched off? Can you see this rotation with `kubectl get ...`?
+
+### Part 2: Kubernetes CronJob (written by you)
+
+A **CronJob** is a standard Kubernetes resource (no CRD needed) that starts a Job on a schedule, like `cron` on Linux, but **inside the cluster**.
 
 The Job must enter every pod of your website and empty the access log. It needs the permission to do that, which is provided in `assignment/rbac.yaml`:
 ```bash
@@ -1034,7 +1083,7 @@ kubectl apply -f assignment/rbac.yaml -n website-operator
 ```
 
 Open `assignment/log-rotator-cronjob.yaml` and complete the three `TODO`s:
-1. **`schedule`**: run it every minute. A cron expression has 5 fields: `minute hour day-of-month month day-of-week`. For example `*/5 * * * *` means *every 5 minutes*, and `0 3 * * *` means *every day at 03:00*.
+1. **`schedule`**: run it every minute (same syntax as in Part 1).
 2. **`labels`** of the pods created by the Job: `app: log-rotator`.
 3. **Label selector** (`-l`) used by the Job to find the pods of your website. Look at the labels set by the operator with:
 	```bash
@@ -1042,64 +1091,69 @@ Open `assignment/log-rotator-cronjob.yaml` and complete the three `TODO`s:
 	```
 	A selector with several labels is written `-l key1=value1,key2=value2`. Use the labels that identify **your** website only.
 
-Apply it:
+Apply it and wait for the next minute:
 ```bash
 kubectl apply -f assignment/log-rotator-cronjob.yaml -n website-operator
+kubectl get cronjob,jobs,pods -n website-operator
+kubectl logs -l app=log-rotator -n website-operator
+```
+You should see `Rotating logs on pod/...` in the logs of the Job pod, and the line count of the access log should drop (Step 0).
+
+**Stop it** before moving on:
+```bash
+kubectl delete -f assignment/log-rotator-cronjob.yaml -n website-operator
+kubectl delete -f assignment/rbac.yaml -n website-operator
 ```
 
-### Option B: let the operator create the CronJob
+### Part 3: CronJob created by the operator
 
-Here you do not write the CronJob. You teach the CRD about it.
+Here you write neither the CronJob nor its permissions. The operator already knows how to create them: the only missing piece is a field in the CRD to ask for it.
 
 In the `logging` section of `operator/helm-website-operator/crds/website-crd.yaml` add a second field next to `enabled`:
 ```yaml
                     rotateEvery:
                       type: string
 ```
-Apply the CRD, then set a schedule in your `Website`:
+Apply the CRD, then set a schedule in `operator/examples/website-demo.yaml` and apply it:
 ```yaml
   logging:
     enabled: true
     rotateEvery: "* * * * *"
 ```
-Apply the `Website` and find the CronJob that the operator created for you (`kubectl get cronjob -n website-operator`).
-Then change `rotateEvery` to run every 2 minutes and check that the CronJob changes accordingly. Which labels does the operator put on the CronJob and on its pods? (`kubectl get cronjob,pods --show-labels -n website-operator`)
+```bash
+kubectl apply -f operator/helm-website-operator/crds/website-crd.yaml
+kubectl apply -f operator/examples/website-demo.yaml
+kubectl get cronjob,serviceaccount,role,rolebinding -n website-operator
+```
+The operator created the CronJob **and** the ServiceAccount, Role and RoleBinding it needs. Wait for the next minute and check:
+```bash
+kubectl logs -l app=website-log-rotator -n website-operator
+```
+Then:
+- Change `rotateEvery` to run every 2 minutes, apply the `Website` again and check that the CronJob schedule changes (`kubectl get cronjob -n website-operator`).
+- Remove `rotateEvery` from the `Website` and apply it: what happens to the CronJob?
 
-**3. Verify that it works (both options)**
+### Reflection: comparing the three approaches
 
-Wait for the next minute and check:
-```bash
-kubectl get cronjob -n website-operator
-kubectl get jobs -n website-operator
-kubectl get pods -n website-operator
-```
-Read the logs of the pod of the Job (not of the website):
-```bash
-kubectl logs -l app=log-rotator -n website-operator          # Option A
-kubectl logs -l app=website-log-rotator -n website-operator # Option B
-```
-You should see the message `Rotating logs on pod/...`. Then watch the access log of the website:
-```bash
-kubectl logs $POD -c log-sidecar -f -n website-operator
-```
-Timestamps keep going, but older entries are gone after each rotation. Check how many lines are left in the file:
-```bash
-kubectl exec $POD -c nginx -n website-operator -- wc -l /var/log/nginx/access.log
-```
+Answer these questions in your report:
+- **Effort:** for each part, what did *you* have to write or configure to get the rotation working?
+- **Visibility:** for each part, how can someone else find out that a rotation is configured? (Hint: which ones appear in `kubectl get`?)
+- **Scalability:** imagine a cluster with 10 nodes and 50 websites. What would you have to do in each case? What happens if the machine where cron runs is switched off, or if a pod moves to another node?
+- **Lifecycle:** what happens to the rotation when the `Website` is deleted, in each case? And when the website is scaled to 3 replicas?
+- **Which approach is the best, and which one is the most scalable? Why?**
 
-**4. Questions to answer in your report**
-- Which labels did you use and why? What happens if the selector matches no pod?
-- Change the schedule to every 2 minutes. How did you check it was applied?
-- Why does the Job need a ServiceAccount and a Role (`kubectl auth can-i`)?
-- Scale the website to 3 replicas. Does the rotation also clean the new pod, without any change to the Job? Why?
+**Take-away.** The Linux cron lives *outside* the cluster: it depends on one machine, it is invisible to Kubernetes, and it must be repeated by hand on every node or for every website. The CronJob moves the automation *inside* the cluster, where it is declarative, visible and independent of any machine, but someone still has to write it (with labels, selectors and RBAC) for every website. With the operator, the rotation becomes a **feature of the `Website` itself**: the developer of the operator writes the logic once, and every user turns it on with a single field, without knowing how CronJobs, selectors or permissions work. The operator also keeps it in sync (schedule changes, removal) and deletes it together with the website. This is the real value of an operator: operational knowledge packaged as code and offered to users through the API.
 
 **Troubleshooting tips:**
-- The Job pod stays in `Error`: read its logs with `kubectl logs <job-pod> -n website-operator`.
+- Part 1, `~/log-rotator.log` stays empty: cron is not running (`sudo service cron status`) or the crontab line is wrong (`crontab -l`). If it contains `kubectl: not found`, check the `PATH` line of the script.
+- Part 1, `Permission denied`: the script is not executable (`chmod +x assignment/host-log-rotator.sh`).
+- Part 2 / 3, the Job pod stays in `Error`: read its logs with `kubectl logs <job-pod> -n website-operator`.
 - `Rotating logs` is never printed: the selector probably matches no pod (`kubectl get pods -l <your selector> -n website-operator`).
-- Jobs are not created: check the `schedule` (`kubectl describe cronjob log-rotator -n website-operator`).
+- Jobs are not created: check the `schedule` (`kubectl describe cronjob <name> -n website-operator`).
 
 **Clean Up:**
 ```bash
+crontab -l    # make sure the line of Part 1 is gone
 kubectl delete -f assignment/traffic-generator.yaml -n website-operator
 kubectl delete cronjob log-rotator --ignore-not-found -n website-operator
 kubectl delete -f assignment/rbac.yaml --ignore-not-found -n website-operator
