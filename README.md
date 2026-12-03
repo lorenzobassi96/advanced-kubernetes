@@ -69,7 +69,7 @@ To get started with the course materials:
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/lorenzobassi96/advanced-kubernetes.git######################################################################################################################################################################################### TO BE CHANGED
+   git clone https://github.com/lorenzobassi96/advanced-kubernetes.git
    cd advanced-kubernetes
    ```
 2. **Keep your local copy up to date:**
