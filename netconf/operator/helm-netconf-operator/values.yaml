@@ -1,0 +1,4 @@
+image:
+  repository: lorenzobassi/netconf-operator
+  tag: latest
+  pullPolicy: Always

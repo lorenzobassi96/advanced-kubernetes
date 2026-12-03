@@ -1,0 +1,23 @@
+# The same gNodeB you configured by hand, described in one resource.
+apiVersion: unibo.it/v1
+kind: GNodeB
+metadata:
+  name: bologna
+  namespace: netconf-lab
+spec:
+  devices:
+    - name: o-du
+      interfaces:
+        - { name: o1,   ipv4: 192.168.1.10/24 }
+        - { name: f1-c, ipv4: 10.0.1.1/30 }
+        - { name: f1-u, ipv4: 10.0.2.1/30 }
+    - name: o-cu-cp
+      interfaces:
+        - { name: o1,   ipv4: 192.168.1.20/24 }
+        - { name: f1-c, ipv4: 10.0.1.2/30 }
+        - { name: e1,   ipv4: 10.0.3.1/30 }
+    - name: o-cu-up
+      interfaces:
+        - { name: o1,   ipv4: 192.168.1.30/24 }
+        - { name: f1-u, ipv4: 10.0.2.2/30 }
+        - { name: e1,   ipv4: 10.0.3.2/30 }

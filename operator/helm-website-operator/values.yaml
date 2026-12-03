@@ -1,5 +1,0 @@
-image:
-  repository: lorenzobassi/website-operator
-  tag: latest
-  pullPolicy: Always
-replicaCount: 1

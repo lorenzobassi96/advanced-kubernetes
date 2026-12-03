@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interfaces xmlns="urn:ietf:params:xml:ns:yang:ietf-interfaces">
+  <interface>
+    <name>o1</name>
+    <type xmlns:ianaift="urn:ietf:params:xml:ns:yang:iana-if-type">ianaift:ethernetCsmacd</type>
+    <description>O1 management towards the SMO</description>
+    <enabled>true</enabled>
+  </interface>
+  <interface>
+    <name>f1-c</name>
+    <type xmlns:ianaift="urn:ietf:params:xml:ns:yang:iana-if-type">ianaift:ethernetCsmacd</type>
+    <description>F1-C towards O-DU</description>
+    <enabled>true</enabled>
+  </interface>
+  <interface>
+    <name>e1</name>
+    <type xmlns:ianaift="urn:ietf:params:xml:ns:yang:iana-if-type">ianaift:ethernetCsmacd</type>
+    <description>E1 towards O-CU-UP</description>
+    <enabled>true</enabled>
+  </interface>
+</interfaces>

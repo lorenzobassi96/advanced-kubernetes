@@ -1,0 +1,11 @@
+# Image of the simulated NETCONF device (netopeer2 + sysrepo)
+image:
+  repository: ghcr.io/notconf/notconf
+  tag: "14265929521"
+
+# One Deployment + Service per device (O-RAN components). The startup
+# configuration of each device is read from files/startup/<name>.xml
+devices:
+  - o-du
+  - o-cu-cp
+  - o-cu-up

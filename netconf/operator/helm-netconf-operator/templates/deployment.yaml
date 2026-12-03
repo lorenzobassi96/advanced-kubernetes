@@ -1,0 +1,21 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: netconf-operator
+  labels:
+    app: netconf-operator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: netconf-operator
+  template:
+    metadata:
+      labels:
+        app: netconf-operator
+    spec:
+      serviceAccountName: netconf-operator
+      containers:
+        - name: operator
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}

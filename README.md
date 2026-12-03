@@ -4,15 +4,13 @@
 1. [Course Overview](#course-overview)
 2. [Prerequisites](#prerequisites)
 3. [Quick Start](#quick-start-cloning-and-syncing-this-repository)
-4. [Module 1: Helm](#module-1-helm)
-5. [Module 2: Istio](#module-2-service-mesh)
-6. [Module 3: Telemetry](#module-3-telemetry)
-7. [Module 4: Operators](#module-4-custom-operator-lab-website-operator)
-8. [Assignment: Log Rotation](#assignment-log-rotation)
-   - [Bonus Assignment: Telemetry](#bonus-assignment-telemetry)
-9. [Resources](#resources)
-10. [Contributing](#contributing)
-11. [Appendix A: Kubernetes Distribution (k0s)](#appendix-a-environment-setup)
+4. [Module 1: Istio](#module-1-service-mesh)
+5. [Module 2: Network Automation with an Operator](#module-2-network-automation-with-an-operator-netconf)
+6. [Class Activity: Break the Operator](#class-activity-break-the-operator)
+7. [Assignment: A Second gNodeB and Maintenance Mode](#assignment-a-second-gnodeb-and-maintenance-mode)
+8. [Resources](#resources)
+9. [Contributing](#contributing)
+10. [Appendix A: Kubernetes Distribution (k0s)](#appendix-a-environment-setup)
 
 ---
 
@@ -22,25 +20,18 @@ This class is designed for users who want to deepen their understanding of Kuber
 
 ### Objectives
 - Master advanced Kubernetes concepts and tools
-- Deploy, manage, and customize applications using Helm and existing charts
-- Set up and extend telemetry and observability for clusters and applications
-- Integrate and operate Istio as a service mesh for traffic management and security
+- Integrate and operate Istio as a service mesh for traffic management, security and observability
 - Work with operators to automate and extend cluster functionality
-- Analyze, visualize, and alert on application and infrastructure metrics using Prometheus and Grafana
 
 ### Learning Outcomes
 By the end of this course, you will be able to:
-- Use Helm to package, deploy, and manage applications
-- Deploy a Kubernetes operator and handle its custom resources to actionate its reconciliation loop 
-- Monitor and observe clusters using telemetry tools (Prometheus, Grafana)
 - Deploy and manage Istio for traffic management, security, and observability
+- Deploy a Kubernetes operator, extend its CRD and use its custom resources to drive its reconciliation loop
 
 ### Course Structure
 The course is divided into modules, each focusing on a key advanced concept:
-1. Helm
-2. Istio
-3. Telemetry (Prometheus, Grafana)
-4. Operators
+1. Istio (service mesh)
+2. Operators: network automation with an operator (NETCONF)
 
 Each module includes:
 - Conceptual overview
@@ -89,141 +80,7 @@ To get started with the course materials:
 
 ---
 
-## Module 1: Helm
-
-### Introduction to Helm
-Helm is the package manager for Kubernetes. It simplifies the deployment and management of applications by using charts, which are collections of files describing a related set of Kubernetes resources. Helm helps you:
-- Install, upgrade, and uninstall applications easily
-- Manage complex Kubernetes manifests as reusable templates
-- Share and reuse application definitions via public or private chart repositories
-
-**Key Concepts:**
-- **Chart:** A Helm package containing all resource definitions
-- **Release:** An instance of a chart running in a Kubernetes cluster
-- **Values:** Customizable configuration for charts
-- **Repository:** A collection of published charts
-
-### Installing Helm
-In this lab we will refer to Helm 4. Helm 3 would work well too, in case you are used to that already.
-
-Refer to the installation instructions below:
-```bash
-curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 | VERIFY_CHECKSUM=false bash
-```
-
-> **Note**: *VERIFY_CHECKSUM=false* is set because most WSL instances do not have complete openssl suites installed. In a production environment, *VERIFY_CHECKSUM* must be set to true (i.e. default option for the Helm install script).
-If you are curious, you can try forcing *VERIFY_CHECKSUM=true* and in case the installation fails because of openssl, install it with the following:
-	- Debian / Ubuntu - ```apt update && apt install openssl -y``` 
-	- Red Hat / Fedora / CentOS - ```dnf install openssl -y```
-
-After installation, verify with:
-```bash
-helm version
-```
-
-### Helm Reference Commands 
-Helm charts can be created from scratch or downloaded from repositories. Common operations include:
-- Creating a new chart: `helm create <chart-name>`
-- Installing a chart: `helm install <release-name> <chart>`
-- Upgrading a release: `helm upgrade <release-name> <chart>`
-- Uninstalling a release: `helm uninstall <release-name>`
-- Listing releases: `helm list`
-
-### Helm Chart Folder Structure (What’s Inside `helm/`)
-This repository includes already a helm chart in the helm/ folder.
-While the helm chart can be packaged and distributed through a centralized registry, in this example it is provided in the helm/ folder to allow you to explore what this chart is doing file by file.
-
-A typical Helm chart folder contains:
-- `README.md` — (Optional) Documentation for the chart
-- `Chart.yaml` — Metadata about the chart (name, version, description)
-- `values.yaml` — Default configuration values (can be overridden with `--set` or custom files)
-- `templates/` — Directory containing Kubernetes manifest templates (e.g., `deployment.yaml`, `service.yaml`, `configmap.yaml`). These files define the resources for your application and are dynamically rendered using values from `values.yaml` and any `--set` parameters provided during installation.
-
-When you run `helm install ... helm/`, Helm dynamically renders all templates using your configuration values, then applies the resulting manifests to the Kubernetes API (equivalent of several *kubectl apply -f file.yaml* operations). 
-This automates what would otherwise be a manual, error-prone process of editing and applying each file in `templates/` individually—an approach that quickly becomes unmanageable for large or complex applications.
-You can customize deployments by editing `values.yaml`, passing parameters with `--set`, or modifying the files in `templates/`.
-
-### Exercise 1: Hands-on Helm 
-- Objective: Deploy a custom app using a local Helm chart
-- Steps:
-  1. Using the locally provided Helm chart we can install the custom nginx application:
-	  ```bash
-	  helm install ciao-app helm/ --set customText="ciao" -n ciao-app --create-namespace
-	  ```
-  2. Install another version of the application:
-	  ```bash
-	  helm install hello-app helm/ --set customText="hello" -n hello-app --create-namespace
-	  ```
-  3. Verify deployment:
-	  ```bash
-	  kubectl get pods -n ciao-app
-	  kubectl get pods -n hello-app
-	  helm list -n ciao-app
-	  helm list -n hello-app
-	  ```
-
-  4. Check that the custom variables have been deployed correctly in the webserver applications:
-	  ```bash
-	  ciaoIP=$(kubectl get po -n ciao-app -o jsonpath="{.items[*].status.podIP}")
-	  curl $ciaoIP
-
-	  helloIP=$(kubectl get po -n hello-app -o jsonpath="{.items[*].status.podIP}")
-	  curl $helloIP
-	  ```
-
-#### Bonus: Modify the Custom Chart
-- Objective: Take the custom Helm chart and change the title of the webpage. You should be able to do it by just changing two lines.
-- Steps:
-	1. Modify *helm/values.yaml* to include a new line *customPage*. Use *customText* as an example.
-	3. Customize the *templates/configmap.yaml* by including the variable *customPage* between *<title>* and *</title>*. Use the line with `<h1>{{ .Values.customText }}</h1>` as an example.
-	4. Install with
-		```bash
-		helm install goodbye-app helm/ --set customPage="Goodbye" --set customText="goodbye" -n goodbye-app --create-namespace
-		```
-	   and verify the applied changes worked with:
-	   ```bash
-	   goodbyeIP=$(kubectl get po -n goodbye-app -o jsonpath="{.items[*].status.podIP}")
-	   curl $goodbyeIP
-	   ```
-
-#### Uninstall and Cleanup
-- Objective: Remove releases and clean up resources
-- Steps:
-	1. Uninstall releases
-		```bash
-		helm uninstall -n ciao-app ciao-app
-		helm uninstall -n hello-app hello-app
-		helm uninstall -n goodbye-app goodbye-app
-		kubectl delete ns ciao-app
-		kubectl delete ns hello-app
-		kubectl delete ns goodbye-app
-		```
-	2. Verify resource removal
-
----
-
-### Helm Recap: Why Helm Is Essential
-
-Helm is a powerful tool for Kubernetes application deployment and management. It allows you to:
-- Package complex applications as reusable charts
-- Parameterize deployments for different environments and use cases
-- Upgrade, rollback, and manage releases with ease
-- Share and reuse application definitions across teams
-
-**General Kubernetes Usefulness:**
-Helm simplifies the deployment of any Kubernetes app, making it easy to customize, replicate, and maintain applications at scale. It is the de facto standard for managing Kubernetes workloads in production.
-
-**Telco Environment Example:**
-In telecommunications (telco) environments, Helm is especially valuable. For example, a single Helm chart ("recipe") for a 5G RAN Central Unit (CU) can deploy either a CU-Control Plane (CU-CP) or a CU-User Plane (CU-UP) simply by setting different parameters. This flexibility enables:
-- Rapid adaptation to different network functions
-- Consistent deployment practices for complex, multi-component systems
-- Easier automation and lifecycle management for NFV and SDN workloads
-
-*Helm empowers both developers and operators to deliver reliable, repeatable, and customizable Kubernetes deployments—whether for web apps, microservices, or advanced telco workloads.*
-
----
-
-## Module 2: Service Mesh
+## Module 1: Service Mesh
 
 ### Introduction to Istio
 Istio is a popular open-source service mesh that provides advanced traffic management, security, and observability for microservices running in Kubernetes. It enables you to control, secure, and monitor service-to-service communication without modifying application code. Kiali is an observability console for Istio, offering service mesh visualization, traffic flow analysis, and configuration validation.
@@ -255,8 +112,6 @@ Istio is a popular open-source service mesh that provides advanced traffic manag
 	  export PATH="$PWD/istio-1.28.0/bin:$PATH" # Adds Istio binaries to your PATH for easy access.
 	  istioctl install --set profile=minimal -y # Installs Istio with the minimal profile, suitable for labs and quick demos.
 	  ```
-
-	  > **Note:** Installing Istio also registers the `istio` **GatewayClass**, which is required by the optional [Gateway API section](#optional-expose-prometheus-and-grafana-with-the-gateway-api) of Module 3. If you previously uninstalled Istio (e.g. via `istioctl uninstall --purge`), the GatewayClass is removed too, so you must re-run `istioctl install --set profile=minimal -y` before creating any `Gateway` resource.
 
 	  **Verify installation:**
 	  ```bash
@@ -525,730 +380,458 @@ In telecommunications and enterprise environments, Istio is especially valuable 
 
 ---
 
-## Module 3: Telemetry
-
-### Introduction to Telemetry in Kubernetes
-
-Telemetry refers to the collection, processing, and visualization of metrics, logs, and traces from applications. In Kubernetes clusters, where microservices are generally deployed, telemetry is essential for monitoring cluster health, troubleshooting issues, and optimizing performance. This module builds on previous Istio/Kiali exercises and guides you through setting up a production-like observability stack using Helm.
-
-**Key Concepts:**
-
-- **Metrics:** Quantitative data about resource usage and application performance (e.g., CPU, memory, request rates). Collected by Prometheus.
-- **Logs:** Textual records of events and errors from containers and system components. Aggregated by tools like Loki.
-- **Traces:** Distributed request flows across microservices, useful for debugging and performance analysis. Visualized with Jaeger or Tempo.
-- **Dashboards:** Visualizations of metrics and logs for quick insights, typically created in Grafana.
-
-### Common Tools
-
-- **Prometheus:** The de facto standard for metrics collection and storage in Kubernetes. Scrapes metrics from cluster components and applications.
-- **Grafana:** Visualization and dashboarding tool. Connects to Prometheus and other data sources to create interactive dashboards.
-- **Loki:** Log aggregation system designed for Kubernetes. Integrates with Grafana for unified metrics and logs.
-- **Jaeger/Tempo:** Distributed tracing tools that help visualize request flows across microservices. Useful for debugging latency and dependencies.
-
-### Exercise 1: Installing Prometheus and Grafana
-
-We already installed Prometheus and Grafana when working with [Istio and Kiali](#module-2-istio). In this exercise, we install them officially through Helm to simulate a production setup and explore advanced configuration options. This approach allows for easier upgrades, customizations, and integration with CI/CD pipelines.
-
-Refer to the official documentation for advanced options and best practices.
-
-**Quick install using Helm:**
-
-```bash
-# Add the official Helm repository
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm repo add grafana https://grafana.github.io/helm-charts
-helm repo update
-
-# Install Prometheus (in its own namespace)
-helm install prometheus prometheus-community/prometheus -n prometheus --create-namespace --set server.persistentVolume.enabled=false --set server.service.nodePort=30303 --set server.service.type=NodePort --set alertmanager.persistence.enabled=false --set prometheus-node-exporter.hostRootFsMount.enabled=false
-
-# Install Grafana (in its own namespace)
-helm install grafana grafana/grafana -n grafana --create-namespace --set adminPassword=admin --set service.type=NodePort --set service.nodePort=30405
-```
-
-> **Security Note:** The default Grafana credentials are `admin` / `admin`. Change these in production environments to prevent unauthorized access.
-
-Prometheus and Grafana live in two separate namespaces (`prometheus` and `grafana`), so every command that targets them needs the `-n` flag.
-
-Verify installation:
-
-```bash
-kubectl get pods -n prometheus
-kubectl get pods -n grafana
-helm list -A
-```
-
-If Prometheus and Grafana pods are not running, check their logs and events:
-```bash
-kubectl logs <pod-name> -n <namespace>
-kubectl describe pod <pod-name> -n <namespace>
-```
-
-Retrieve how to access Prometheus and Grafana services:
-
-```bash
-# Get the Prometheus server URL by running these commands in the same shell:
-export PNODE_PORT=$(kubectl get --namespace prometheus -o jsonpath="{.spec.ports[0].nodePort}" services prometheus-server)
-export PNODE_IP=$(kubectl get nodes -o jsonpath="{.items[0].status.addresses[0].address}")
-echo "Prometheus UI: http://$PNODE_IP:$PNODE_PORT"
-
-# Get the Grafana URL to visit by running these commands in the same shell:
-export GNODE_PORT=$(kubectl get --namespace grafana -o jsonpath="{.spec.ports[0].nodePort}" services grafana)
-export GNODE_IP=$(kubectl get nodes -o jsonpath="{.items[0].status.addresses[0].address}")
-echo "Grafana UI: http://$GNODE_IP:$GNODE_PORT"
-```
-
-If you cannot access the UIs, check that your cluster nodes are reachable and that NodePort services are correctly exposed.
-
-> **WSL2 note:** the cluster runs inside the WSL virtual machine, so `PNODE_IP` is the WSL IP address (it changes every time WSL restarts, so re-run the commands above after a reboot). It is normally reachable from the Windows browser, but `localhost:<nodePort>` is not guaranteed to work. If the IP does not respond, use a port-forward and open `localhost` instead (keep each command running in its own terminal):
-> ```bash
-> kubectl port-forward -n prometheus svc/prometheus-server 9090:80   # http://localhost:9090
-> kubectl port-forward -n grafana svc/grafana 3000:80                # http://localhost:3000
-> ```
-
-### Exercise 2: Setting Up Telemetry in Grafana
-
-- Objective: Configure Prometheus to collect metrics from your Kubernetes cluster and visualize them in Grafana using ready-made dashboards.
-- Steps:
-  1. **Prerequisites**
-	  - Prometheus and Grafana are installed (see [Exercise 1](#exercise-1-installing-prometheus-and-grafana)).
-	  - You have access to your cluster via `kubectl`.
-	  - Helm is installed and configured (see [Module 1](#module-1-helm)).
-
-  2. **Ensure Prometheus Is Scraping Cluster Metrics**
-	  - Prometheus should be configured to scrape metrics from Kubernetes components. If you installed Prometheus using the official Helm chart, default scrape configs are included and you do not need to do anything.
-	  - To verify, open the Prometheus UI and check the "Targets" page (or simply, hit the following). 
-	  All expected Kubernetes endpoints should be listed as "up".
-	  	```bash
-	  	echo "Prometheus UI - Targets: http://$PNODE_IP:$PNODE_PORT/targets"
-	  	```
-
-  3. **Access Prometheus and Grafana UIs**
-	  - Use the commands above to retrieve the NodePort URLs. Open the Grafana URL in your browser.
-	  - Default login: `admin` / `admin` (unless changed during install).
-	  - You can also retrieve the actual Grafana credentials from the `grafana` secret:
-		```bash
-		# Grafana username
-		kubectl get secrets grafana -n grafana -o json | jq -r '.data."admin-user"' | base64 -d
-
-		# Grafana password
-		kubectl get secrets grafana -n grafana -o json | jq -r '.data."admin-password"' | base64 -d
-		```
-
-  4. **Add Prometheus as a Data Source in Grafana**
-	  - In Grafana, go to **Connection → View configured data sources → Add data source**.
-	  - Select **Prometheus**.
-	  - Set the URL to the in-cluster address of the Prometheus Service. Since Prometheus lives in a different namespace than Grafana, the short name `prometheus-server` is not enough: use the full DNS name `http://prometheus-server.prometheus.svc.cluster.local` (format: `<service>.<namespace>.svc.cluster.local`).
-	  - Click **Save & Test**. It should return that Prometheus was successfully queried.
-
-  5. **Import Kubernetes Monitoring Dashboards**
-	  - This step is done in the **Grafana** UI (not Prometheus). Import each dashboard listed below as follows:
-		 1. Go to **Dashboards → Create Dashboard**, then click **Import dashboard**.
-		 2. Enter the dashboard ID (see below) and click **Load**.
-		 3. Select your Prometheus data source.
-		 4. Click **Import**.
-	  - Ready-made dashboards for cluster and node monitoring:
-	  - **Kubernetes Cluster Monitoring Dashboard:**
-		 - Dashboard ID: `6417`
-		 - Source: https://grafana.com/grafana/dashboards/6417
-	  - **Node Exporter Full Dashboard:**
-		 - Dashboard ID: `1860`
-		 - Source: https://grafana.com/grafana/dashboards/1860
-	  - You should now be able to visualize the dashboards and the metrics being collected.
-
-  6. **Explore Cluster Metrics**
-	  - Open the imported dashboards.
-	  - Review metrics such as CPU, memory, pod status, and node health.
-	  - Use filters and time ranges to analyze cluster performance.
-
-  7. **Customize Dashboards and Alerts**
-	  - Add panels for custom metrics.
-	  - Set up alerts for critical conditions (e.g., high CPU, pod failures).
-
-  **Troubleshooting tips:**
-  - If Prometheus targets are not showing up or are down, check the Prometheus configuration and pod logs.
-  - If Grafana login fails, reset the admin password using Helm or check the pod logs for errors.
-  - If NodePort services are not accessible, verify your cluster networking and firewall settings.
-
----
-
-### Telemetry Recap: Why Telemetry Is Essential
-
-Telemetry in Kubernetes provides deep visibility into cluster and application health, enabling proactive monitoring, troubleshooting, and optimization. By collecting metrics, logs, and traces, you gain actionable insights for both development and operations.
-
-**Key Benefits:**
-- Monitor resource usage and application performance in real time
-- Detect and troubleshoot issues before they impact users
-- Visualize cluster health and trends with dashboards
-- Set up alerts for critical conditions (e.g., high CPU, pod failures)
-- Support capacity planning and scaling decisions
-
-**General Kubernetes Usefulness:**
-Telemetry tools like Prometheus and Grafana are foundational for:
-- Observing workloads and infrastructure
-- Ensuring reliability and availability
-- Enabling data-driven operations and automation
-- Integrating with service mesh (Istio) and other observability stacks
-
-**Telco/Enterprise Example:**
-In telco and enterprise environments, telemetry is vital for:
-- Monitoring network functions and service quality
-- Meeting SLAs and compliance requirements
-- Rapidly diagnosing and resolving incidents
-- Supporting multi-tenant and large-scale deployments
-
-**Lab Takeaway:**
-By completing the telemetry module, you learned how to:
-- Install and configure Prometheus and Grafana in Kubernetes
-- Expose and scrape custom application metrics
-- Build and customize Grafana dashboards for real-time insights
-- Integrate telemetry with service mesh and other tools
-- Use monitoring data to drive operational decisions and improvements
-
-Telemetry is a cornerstone of modern cloud-native operations, empowering teams to deliver robust, observable, and resilient services.
-
----
-
-### Optional: Expose Prometheus and Grafana with the Gateway API
-
-Instead of exposing each service on its own NodePort, we can put both UIs behind a single entry point and route them by path: `/prometheus` and `/grafana`. To do this we use the **Kubernetes Gateway API**, the modern successor of the Ingress API. Since Istio was already installed in [Module 2](#module-2-service-mesh), we reuse it as the Gateway API implementation (`gatewayClassName: istio`). To give the Gateway a real external IP (instead of a NodePort) we install **MetalLB**, a software load balancer for bare-metal / self-managed clusters like k0s.
-
-> **Note:** The Gateway API defines resources such as `Gateway` (the entry point / listener) and `HTTPRoute` (the routing rules). These CRDs are **not** shipped with k0s by default, so we install them first.
-
-1. **Install the Gateway API CRDs (missing in k0s):**
-	 - This applies the standard channel CRDs (`GatewayClass`, `Gateway`, `HTTPRoute`, ...). The command is idempotent and skips the install if the CRDs are already present.
-	 ```bash
-	 kubectl get crd gateways.gateway.networking.k8s.io >/dev/null 2>&1 || \
-	   kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.2.1/standard-install.yaml
-	 ```
-	 Verify they are registered:
-	 ```bash
-	 kubectl get crd | grep gateway.networking.k8s.io
-	 ```
-
-2. **Install MetalLB (software LoadBalancer for k0s):**
-	 - k0s has no cloud provider, so `LoadBalancer` Services stay `<pending>` forever. MetalLB fills that gap by assigning real IPs from a pool you control.
-	 ```bash
-	 kubectl apply -f https://raw.githubusercontent.com/metallb/metallb/v0.14.8/config/manifests/metallb-native.yaml
-	 kubectl wait --namespace metallb-system \
-	   --for=condition=ready pod \
-	   --selector=app=metallb \
-	   --timeout=120s
-	 ```
-	 - Then give MetalLB a pool of addresses to hand out. The range must be in the **same subnet as your nodes**, so first work out that subnet and pick a few free addresses in it.
-
-	 **How to derive the address (e.g. `172.24.223.240`):**
-	 ```bash
-	 # 1. Read the node INTERNAL-IP and its CIDR prefix
-	 kubectl get nodes -o wide          # e.g. INTERNAL-IP = 172.24.222.74
-	 ip -4 addr show eth0 | grep inet   # e.g. inet 172.24.222.74/20  -> prefix /20
-
-	 # 2. Compute the subnet range from that IP/prefix
-	 #    172.24.222.74/20  ->  network 172.24.208.0  ->  broadcast 172.24.223.255
-	 ipcalc 172.24.222.74/20 2>/dev/null || \
-	   python3 -c "import ipaddress,sys; n=ipaddress.ip_interface('172.24.222.74/20').network; print('network',n.network_address,'broadcast',n.broadcast_address)"
-	 ```
-	 - Pick a small range near the **top** of the subnet (just below the broadcast address) that is unlikely to be used by DHCP — e.g. `172.24.223.240-172.24.223.250`. The single address you pin for the Gateway in step 4 (`172.24.223.240`) is simply the **first address of this pool**.
-	 - Edit [telemetry/metallb-pool.yaml](telemetry/metallb-pool.yaml) so the `addresses` range matches what you computed, then apply it:
-	 ```bash
-	 kubectl apply -f telemetry/metallb-pool.yaml
-	 ```
-	 > **WSL2 note:** the node IP (and therefore this subnet) can change when WSL restarts. If the endpoints stop working after a reboot, recompute the subnet and update the pool range, the Gateway `spec.addresses`, and the Prometheus `server.baseURL` to the new first address.
-
-3. **Reconfigure Prometheus and Grafana to serve under a sub-path:**
-	 - Serving an app under `/prometheus` or `/grafana` requires telling the app its base path; otherwise internal redirects and static assets (CSS/JS) break. We update the two releases in place with `helm upgrade --reuse-values`.
-	 - Prometheus additionally needs its full **external URL** (`--web.external-url`, set via `server.baseURL`); otherwise its UI redirects to `/query` at the root and loses the `/prometheus` prefix (you would get a 404). Use the IP you pinned for the Gateway in [telemetry/gateway.yaml](telemetry/gateway.yaml).
-	 ```bash
-	 # Grafana served under /grafana
-	 helm upgrade grafana grafana/grafana -n grafana --reuse-values \
-	   --set "grafana\.ini.server.serve_from_sub_path=true" \
-	   --set "grafana\.ini.server.root_url=%(protocol)s://%(domain)s/grafana"
-
-	 # Prometheus served under /prometheus (route-prefix + external-url)
-	 # Replace 172.24.223.240 with the IP you pinned in telemetry/gateway.yaml
-	 helm upgrade prometheus prometheus-community/prometheus -n prometheus --reuse-values \
-	   --set server.prefixURL=/prometheus \
-	   --set server.baseURL=http://172.24.223.240/prometheus
-	 ```
-	 > After this change, Grafana no longer answers on `/` — it expects the `/grafana` prefix. The same applies to Prometheus and `/prometheus`.
-
-4. **Create the Gateway (entry point):**
-	 - Istio auto-provisions a Deployment and a `LoadBalancer` Service for this `Gateway`. Thanks to MetalLB, that Service gets a real external IP. We pin it via `spec.addresses` so Prometheus' external URL stays stable — adjust that value to a free address from your pool (see [telemetry/gateway.yaml](telemetry/gateway.yaml)).
-	 ```bash
-	 kubectl apply -f telemetry/gateway.yaml
-	 ```
-
-5. **Create the HTTPRoutes for each path:**
-	 - Each route forwards a path prefix to the corresponding backend Service (they live in the `prometheus` and `grafana` namespaces and listen on port `80`). The routes are in the `default` namespace, next to the Gateway, so a route pointing to a Service in another namespace is only allowed if that namespace explicitly agrees: this is what a **ReferenceGrant** does. The routes and the two grants are defined in [telemetry/httproutes.yaml](telemetry/httproutes.yaml).
-	 ```bash
-	 kubectl apply -f telemetry/httproutes.yaml
-	 ```
-
-6. **Verify and access:**
-	 - Check that the Gateway is `Programmed` and the routes are accepted, then read the external IP that MetalLB assigned to the auto-provisioned `telemetry-gateway-istio` Service.
-	 ```bash
-	 kubectl get gateway telemetry-gateway
-	 kubectl get httproute
-	 kubectl get svc telemetry-gateway-istio   # EXTERNAL-IP should be from your MetalLB pool
-
-	 export GW_IP=$(kubectl get svc telemetry-gateway-istio -o jsonpath="{.status.loadBalancer.ingress[0].ip}")
-	 echo "Prometheus: http://$GW_IP/prometheus"
-	 echo "Grafana:    http://$GW_IP/grafana"
-	 ```
-
-**Troubleshooting tips:**
-- If the `Gateway` stays `Not Programmed`, ensure the Gateway API CRDs are installed (step 1) and that Istio is running (`kubectl get pods -n istio-system`).
-- If `telemetry-gateway-istio` shows `EXTERNAL-IP: <pending>`, MetalLB is missing or its pool is wrong: verify the pods in `metallb-system` are running and that the pool range in [telemetry/metallb-pool.yaml](telemetry/metallb-pool.yaml) matches your node subnet.
-- If a page loads but assets are broken or you get redirect loops, re-check the sub-path settings in step 3 (`serve_from_sub_path` / `root_url` for Grafana, `server.prefixURL` for Prometheus).
-- Inspect route status with `kubectl describe httproute grafana` and `kubectl describe httproute prometheus`. If a route shows `RefNotPermitted`, the ReferenceGrant in the backend namespace is missing (`kubectl get referencegrant -A`).
-
-**Clean up (optional):**
-Tear down in reverse order of creation — routes and gateway first, then the Helm releases, and finally MetalLB and the Gateway API CRDs if you no longer need them.
-```bash
-# 1. Gateway API resources
-kubectl delete -f telemetry/httproutes.yaml
-kubectl delete -f telemetry/gateway.yaml
-
-# 2. Helm releases (Prometheus + Grafana)
-helm delete grafana prometheus
-
-# 3. MetalLB (pool first, then the controller/speaker)
-kubectl delete -f telemetry/metallb-pool.yaml
-kubectl delete -f https://raw.githubusercontent.com/metallb/metallb/v0.14.8/config/manifests/metallb-native.yaml
-
-# 4. (optional) Gateway API CRDs
-kubectl delete -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.2.1/standard-install.yaml
-```
-
----
-
-## Module 4: Custom Operator Lab (Hello Operator)
-
+## Module 2: Network Automation with an Operator (NETCONF)
 
 ### Overview
-This module introduces Kubernetes operators by deploying a custom operator written in Python with the Kopf framework. Operators are controllers that automate complex tasks in Kubernetes, such as managing stateful applications, backups, upgrades, and custom workflows. They extend Kubernetes with domain-specific logic.
+In an O-RAN network, a base station (**gNodeB**) is split into components: the **O-DU** (Distributed Unit), the **O-CU-CP** (Central Unit, Control Plane) and the **O-CU-UP** (Central Unit, User Plane). They talk to each other over standard interfaces: **F1-C** (O-DU ↔ O-CU-CP), **F1-U** (O-DU ↔ O-CU-UP) and **E1** (O-CU-CP ↔ O-CU-UP), while **O1** is used by the management system (SMO) to configure them.
 
-#### Why Kopf?
-Kopf is a Python framework that makes writing Kubernetes operators simple and approachable. It abstracts away much of the boilerplate required for custom controllers, allowing you to focus on your business logic.
-Note: While Kopf makes operator development accessible in Python, the majority of production-grade Kubernetes operators are written in Go, which is the native language of Kubernetes and its ecosystem. Python is great for learning and rapid prototyping, but Go is preferred for performance, maintainability, and community support in large-scale deployments.
+Network components like these are configured through **NETCONF**, a protocol that reads and writes the configuration of a device as XML, following **YANG** models. In this module you configure a simulated gNodeB running on Kubernetes **twice**:
 
-#### What is the Website Operator?
-Creating a website on Kubernetes normally means writing a ConfigMap (the page), a Deployment (nginx) and a Service by hand. The Website operator hides all of this behind a **single custom resource** of type `Website`, which is clearly not a default Kubernetes resource:
+1. **By hand:** Helm deploys the three components, then you configure each one with `netconf-console2`.
+2. **With an operator:** you describe the whole gNodeB in a single custom resource (`GNodeB`), and the operator deploys the components, configures them and keeps them configured.
 
+Doing the same job in both ways shows what an operator really adds: Kubernetes knows how to run containers, but it does not know anything about NETCONF or IP plans. The operator brings this knowledge into the cluster.
+
+The IP plan to apply is always the same:
+
+| Component | Interface | IPv4 address | Link |
+|-----------|-----------|--------------|------|
+| `o-du` | `o1` | `192.168.1.10/24` | management (SMO) |
+| `o-du` | `f1-c` | `10.0.1.1/30` | O-DU ↔ O-CU-CP |
+| `o-du` | `f1-u` | `10.0.2.1/30` | O-DU ↔ O-CU-UP |
+| `o-cu-cp` | `o1` | `192.168.1.20/24` | management (SMO) |
+| `o-cu-cp` | `f1-c` | `10.0.1.2/30` | O-DU ↔ O-CU-CP |
+| `o-cu-cp` | `e1` | `10.0.3.1/30` | O-CU-CP ↔ O-CU-UP |
+| `o-cu-up` | `o1` | `192.168.1.30/24` | management (SMO) |
+| `o-cu-up` | `f1-u` | `10.0.2.2/30` | O-DU ↔ O-CU-UP |
+| `o-cu-up` | `e1` | `10.0.3.2/30` | O-CU-CP ↔ O-CU-UP |
+
+> The components are simulated NETCONF devices (image `ghcr.io/notconf/notconf`): addresses are stored as NETCONF configuration, there is no real radio or traffic between them.
+
+### What is an operator?
+Kubernetes already knows resources such as Pods, Deployments and Services. An operator teaches it something new. It has two parts:
+
+- A **CRD** (Custom Resource Definition) extends the Kubernetes API with a new resource type, here `GNodeB`. It describes which fields the resource has (its *schema*). The CRD alone does nothing.
+- A **controller**, the program that watches these resources and acts on them. Again and again it compares the *desired state* (the resource) with the *actual state* (the cluster and the devices) and fixes the differences: this is the **reconciliation loop**.
+
+The operator of this module is written in Python with **Kopf**, a framework that keeps the code short. Most production operators are written in Go, but the idea is the same. Read the code in [netconf/operator/app/netconf_operator.py](netconf/operator/app/netconf_operator.py).
+
+### Part A: Configure the gNodeB by hand
+
+![Part A: from a client pod in another namespace you configure each component through its Service](part-a-manual.png)
+
+#### A1. Deploy the components with Helm
+**Helm** is the package manager of Kubernetes: a *chart* bundles all the manifests of an application, so that they can be installed with one command. If Helm is not installed yet:
+```bash
+curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 | VERIFY_CHECKSUM=false bash
+helm version
+```
+Then install the components:
+```bash
+helm install netconf-devices netconf/helm-netconf-devices -n netconf-lab --create-namespace
+kubectl get pods,services -n netconf-lab
+```
+Every component has a Deployment and a **Service** with the same name (`o-du`, `o-cu-cp`, `o-cu-up`) that exposes NETCONF on port `830`.
+
+#### A2. Start a NETCONF client in another namespace
+The client does not run next to the gNodeB: it lives in its own namespace, `neutralhost`, as the management system of a different organisation would. Its image (`lorenzobassi/netconf-client`, built from [netconf/client/Dockerfile](netconf/client/Dockerfile)) already contains `netconf-console2`:
+```bash
+kubectl create namespace neutralhost
+kubectl apply -f netconf/netconf-client.yaml
+kubectl wait --for=condition=Ready pod/netconf-client -n neutralhost --timeout=180s
+```
+Enter the container:
+```bash
+kubectl exec -it -n neutralhost netconf-client -- bash
+```
+Your prompt changes: you are now **inside the pod**. All the `netconf-console2` commands of this module are run here (type `exit` to go back to your machine). Keep a second terminal open on your machine for the `kubectl` commands.
+
+#### A3. Find the components and read their configuration
+**Inside the container**, try to reach the O-DU with the name of its Service:
+```bash
+getent hosts o-du
+```
+Nothing is found. A short name is searched only in the namespace of the pod that asks for it (look at the `search` line of `cat /etc/resolv.conf`), and the Service `o-du` is not in `neutralhost`. You need its **FQDN** (Fully Qualified Domain Name):
+
+```
+<service>.<namespace>.svc.cluster.local
+```
+```bash
+getent hosts o-du.netconf-lab.svc.cluster.local
+```
+Now read the configuration of the O-DU (port `830`, user `admin`, password `admin`, datastore `running`):
+```bash
+netconf-console2 --port 830 --user admin --password admin --db running --host o-du.netconf-lab.svc.cluster.local --get-config
+```
+The O-DU has its three interfaces (`o1`, `f1-c`, `f1-u`) but **no IP address** yet.
+
+#### A4. Configure the components
+The files [netconf/manual/o-du.xml](netconf/manual/o-du.xml), [o-cu-cp.xml](netconf/manual/o-cu-cp.xml) and [o-cu-up.xml](netconf/manual/o-cu-up.xml) contain the configuration to send to each component, with `TODO` in place of addresses and prefix lengths. Complete them **on your machine**, using the table.
+
+The container does not see the files of your machine, so copy them into it. **On your machine** (from the root of the repository):
+```bash
+kubectl cp netconf/manual/. neutralhost/netconf-client:/tmp/manual
+```
+Then, **inside the container**, send each file to its component:
+```bash
+netconf-console2 --port 830 --user admin --password admin --db running --host o-du.netconf-lab.svc.cluster.local --edit-config /tmp/manual/o-du.xml
+netconf-console2 --port 830 --user admin --password admin --db running --host o-cu-cp.netconf-lab.svc.cluster.local --edit-config /tmp/manual/o-cu-cp.xml
+netconf-console2 --port 830 --user admin --password admin --db running --host o-cu-up.netconf-lab.svc.cluster.local --edit-config /tmp/manual/o-cu-up.xml
+```
+A component answers with an `<ok .../>` element if the configuration is accepted. If a value is not valid (for example a `TODO` left in the file), it answers with an `rpc-error` explaining which field is wrong: this check is done by the component itself, against its YANG model. If you have to correct a file, edit it on your machine and run `kubectl cp` again.
+
+Check the result with `--get-config` on each component.
+
+Reading three XML documents by eye is tedious. The client image also contains `network-check`, a small script that reads the configuration of all the components through NETCONF and checks that both ends of every link (F1-C, F1-U, E1, O1) are in the same network. **Inside the container**:
+```bash
+network-check --namespace netconf-lab
+```
+For each link it prints `OK`, `WARN` (for example an interface without IP) or `ERROR` (for example two ends in different networks), followed by the addresses of every interface. Add `--interval 10` to repeat the check every 10 seconds (Ctrl+C to stop). Run it before and after the configuration to see the difference.
+
+#### A5. Now restart a component
+**On your machine:**
+```bash
+kubectl delete pod -n netconf-lab -l device=o-du
+kubectl get pods -n netconf-lab
+```
+When the new pod is `Running`, read its configuration again, **inside the container**:
+```bash
+netconf-console2 --port 830 --user admin --password admin --db running --host o-du.netconf-lab.svc.cluster.local --get-config
+```
+Kubernetes recreates the pod, and the Service `o-du` still works with the same name. But what happened to the addresses you configured?
+
+Kubernetes brought the **container** back, but not its **configuration**: it does not know that an O-DU needs to be configured, nor how. Someone has to notice and send the XML again. Imagine doing it for hundreds of gNodeBs.
+
+#### A6. Clean up
+Remove the components (**on your machine**), but keep the `netconf-client` pod in `neutralhost` for Part B:
+```bash
+helm uninstall netconf-devices -n netconf-lab
+```
+
+### Part B: Let an operator do it
+
+![Part B: you apply a GNodeB resource, the operator deploys the components and configures them with NETCONF in its reconcile loop](part-b-operator.png)
+
+#### B1. Install the operator
+```bash
+helm install netconf-operator netconf/operator/helm-netconf-operator --set image.tag=2026 -n netconf-operator --create-namespace
+kubectl get pods -n netconf-operator
+kubectl get crd gnodebs.unibo.it
+```
+This also applies the CRD found in `netconf/operator/helm-netconf-operator/crds/`.
+
+> **Why `--set image.tag=2026`?** The default values of the chart use the image tag `latest`. For this class use the tag `2026`. Any value of `values.yaml` can be overridden this way, without editing the file.
+
+#### B2. Describe the gNodeB in a single resource
+Open [netconf/examples/gnodeb-bologna.yaml](netconf/examples/gnodeb-bologna.yaml): it is the table above written as a `GNodeB` named `bologna`. Apply it and watch the operator work:
+```bash
+kubectl apply -f netconf/examples/gnodeb-bologna.yaml
+kubectl get gnodebs -n netconf-lab -w      # Ctrl+C when CONFIGURED is 3/3
+```
+(`gnb` is a shortcut for `gnodebs`.) Look at what the operator created and at what it did:
+```bash
+kubectl get deployment,service,configmap,pods -n netconf-lab
+kubectl get gnb bologna -n netconf-lab -o jsonpath='{.status.devices}'; echo
+kubectl logs -n netconf-operator -l app=netconf-operator | grep "via NETCONF"
+```
+The operator deployed the three components (`bologna-o-du`, `bologna-o-cu-cp`, `bologna-o-cu-up`), then connected to each one with NETCONF through its Service and sent the addresses. Check one of them yourself, **inside the container** (what is its FQDN now?):
+```bash
+netconf-console2 --port 830 --user admin --password admin --db running --host bologna-o-du.netconf-lab.svc.cluster.local --get-config
+```
+
+The components created by the operator have the name of the `GNodeB` as prefix, so tell it to `network-check` (**inside the container**):
+```bash
+network-check --namespace netconf-lab --prefix bologna-
+```
+
+#### B3. Restart a component again
+Follow the operator logs in a second terminal:
+```bash
+kubectl logs -n netconf-operator -l app=netconf-operator -f | grep "via NETCONF"
+```
+Then repeat the test of A5:
+**On your machine:**
+```bash
+kubectl delete pod -n netconf-lab -l network=bologna,device=o-du
+```
+As soon as the new pod is `Running`, **inside the container**:
+```bash
+netconf-console2 --port 830 --user admin --password admin --db running --host bologna-o-du.netconf-lab.svc.cluster.local --get-config
+```
+Right after the restart the O-DU has no addresses. Within about 20 seconds the operator notices it and configures it again: run `--get-config` again to check. You can also leave `network-check --namespace netconf-lab --prefix bologna- --interval 5` running inside the container while you delete the pod, and watch the O-DU links go from `WARN` back to `OK`.
+
+#### B4. Change a component by hand
+Send a wrong address to the O-CU-CP, as an operator in the field could do by mistake. For example, copy `netconf/manual/o-cu-cp.xml`, fill it in with `10.0.3.99` on `e1`, copy it into the container with `kubectl cp` and send it with `--edit-config` to the FQDN of `bologna-o-cu-cp`. Read the configuration back a few times and look at the operator logs. Who wins, and why?
+
+#### B5. Change the gNodeB
+Change an address in `netconf/examples/gnodeb-bologna.yaml` (for example `o-du` `o1` to `192.168.1.11/24`) and apply it. Then try two mistakes and read what happens:
+- an interface that does not exist on that component (for example `e1` on the `o-du`): look at `kubectl get gnb -n netconf-lab` and at `.status.devices`
+- an address without prefix length (for example `10.0.1.1`): who rejects it, the operator or Kubernetes?
+
+Restore the original file and apply it again.
+
+#### B6. Clean up
+```bash
+kubectl delete gnb bologna -n netconf-lab
+kubectl get all -n netconf-lab         # nothing is left
+helm uninstall netconf-operator -n netconf-operator
+kubectl delete crd gnodebs.unibo.it
+kubectl delete namespace netconf-lab neutralhost
+```
+
+### Questions for your report
+- In Part A, what did you need to know to configure a component (tools, XML format, YANG, IP plan)? And in Part B?
+- What happens to the configuration when a component restarts, without and with the operator? Why does Kubernetes alone not solve the problem?
+- Why does `o-du` not work as a name from `neutralhost`, while the FQDN does? Which names would work if the client were in `netconf-lab`?
+- Why do both you and the operator talk to the components through a Service, and not through the IP of the pod?
+- Which errors are caught by the CRD schema, which by the operator, and which by the component?
+- How would you deploy and configure 10 gNodeBs in the two cases?
+
+**Troubleshooting tips:**
+- `netconf-console2: command not found`: you are on your machine, enter the container first (`kubectl exec -it -n neutralhost netconf-client -- bash`).
+- `kubectl: command not found`: you are inside the container, type `exit`.
+- `netconf-console2` reports a name resolution error: check the FQDN with `getent hosts <fqdn>` and that the Service exists (`kubectl get svc -n netconf-lab`).
+- `netconf-client` is not `Running`: check the events with `kubectl describe pod netconf-client -n neutralhost` (for example `ErrImagePull` if the image cannot be downloaded).
+- The `GNodeB` stays `Progressing`: read `.status.devices` and the operator logs (`kubectl logs -n netconf-operator -l app=netconf-operator`).
+
+---
+
+## Class Activity: Break the Operator
+
+In this activity you do not write code: you break things on purpose, and find out what the operator of Module 2 repairs, what it does not repair, and why.
+
+For each test:
+1. **Before** running it, write in the table what you expect to happen (*Prediction*).
+2. Run the commands and observe the result.
+3. Write what really happened (*What happens*) and explain it (*Why*). A wrong prediction is not a mistake: explain what you had not considered.
+
+### Your table
+
+Copy this table into your report and fill it in:
+
+| # | Test | Prediction | What happens | Why |
+|---|------|------------|--------------|-----|
+| 1 | Delete the operator pod, then change an IP address by hand | | | |
+| 2 | Stop the operator (0 replicas), then change an IP address by hand | | | |
+| 3 | Delete the Service of the O-DU | | | |
+| 4 | Scale the Deployment of the O-CU-CP to 0 replicas | | | |
+| 5 | Delete the Deployment of the O-CU-CP | | | |
+| 6 | Apply a `GNodeB` with a valid change and an interface that does not exist | | | |
+| 7 | Delete the `GNodeB` while the operator is stopped | | | |
+
+### Preparation
+
+You need the operator, the `GNodeB` `bologna` and the `netconf-client` pod of Module 2. If you already did the clean-up, repeat A2, B1 and B2. All commands are run **on your machine**, from the root of the repository.
+
+Copy the file with the wrong address into the client:
+```bash
+kubectl cp netconf/assignment/. neutralhost/netconf-client:/tmp/assignment
+```
+
+These commands are used in many tests.
+
+**Show the state** of the `GNodeB`, and what the devices really have:
+```bash
+kubectl get gnb bologna -n netconf-lab
+kubectl get gnb bologna -n netconf-lab -o jsonpath='{.status.devices}'; echo
+kubectl exec -n neutralhost netconf-client -- network-check --namespace netconf-lab --prefix bologna-
+```
+(`command terminated with exit code 1` only means that `network-check` found a link that is not `OK`.)
+
+**Change an IP address by hand** (`f1-c` of the O-DU becomes `10.9.9.9`):
+```bash
+kubectl exec -n neutralhost netconf-client -- netconf-console2 --port 830 --user admin --password admin --db running --host bologna-o-du.netconf-lab.svc.cluster.local --edit-config /tmp/assignment/wrong-ip.xml
+```
+**Stop and start the operator:**
+```bash
+kubectl scale deployment netconf-operator -n netconf-operator --replicas=0    # stop
+kubectl scale deployment netconf-operator -n netconf-operator --replicas=1    # start
+```
+
+> Start every test from a healthy state: the `GNodeB` is `Ready` with `3/3`, and `network-check` shows only `OK`. After each action wait **at least one minute** before you write the result, and show the state more than once.
+
+### The tests
+
+#### Test 1: delete the operator pod
+```bash
+kubectl delete pod -n netconf-operator -l app=netconf-operator
+kubectl get pods -n netconf-operator
+```
+Change the IP address by hand, then show the state.
+
+#### Test 2: stop the operator
+Stop the operator and wait until its pod is gone (`kubectl get pods -n netconf-operator`). Change the IP address by hand, then show the state: compare what the `GNodeB` says with what `network-check` says. Finally start the operator and show the state again.
+
+#### Test 3: delete a Service
+```bash
+kubectl get service bologna-o-du -n netconf-lab
+kubectl delete service bologna-o-du -n netconf-lab
+kubectl get service bologna-o-du -n netconf-lab
+```
+Repeat the last command for a minute, and compare the `CLUSTER-IP` with the first one. Does the FQDN still work?
+
+#### Test 4: scale a component to zero
+```bash
+kubectl scale deployment bologna-o-cu-cp -n netconf-lab --replicas=0
+kubectl get deployment -n netconf-lab
+```
+Show the state. When you have written the result, go back to the healthy state:
+```bash
+kubectl scale deployment bologna-o-cu-cp -n netconf-lab --replicas=1
+```
+
+#### Test 5: delete a Deployment
+```bash
+kubectl delete deployment bologna-o-cu-cp -n netconf-lab
+kubectl get deployment -n netconf-lab
+```
+Show the state, and compare the result with Test 4.
+
+#### Test 6: an interface that does not exist
+Open [netconf/assignment/gnodeb-wrong-interface.yaml](netconf/assignment/gnodeb-wrong-interface.yaml): `o1` of the O-DU has a new, valid address, and there is an interface `f2` that the O-DU does not have.
+```bash
+kubectl apply -f netconf/assignment/gnodeb-wrong-interface.yaml
+```
+Show the state. Is the new address of `o1` applied? What about the other two components? Then go back to the healthy state:
+```bash
+kubectl apply -f netconf/examples/gnodeb-bologna.yaml
+```
+
+#### Test 7: delete the GNodeB while the operator is stopped
+Stop the operator and wait until its pod is gone. Then:
+```bash
+kubectl delete gnb bologna -n netconf-lab
+```
+If the command has not finished after 30 seconds, press Ctrl+C. Look at what is still there:
+```bash
+kubectl get gnb,deployment,service -n netconf-lab
+kubectl get gnb bologna -n netconf-lab -o jsonpath='{.metadata.deletionTimestamp}{"  "}{.metadata.finalizers}'; echo
+```
+**Start the operator again** and look a second time:
+```bash
+kubectl get gnb,deployment,service -n netconf-lab
+```
+> Always start the operator again before you clean up.
+
+### Final questions
+- Which tests did the operator repair, and which not? Write one rule that explains all of them.
+- In Test 2, can you trust the `status` of the `GNodeB`? Who writes it, and when?
+- Why do Test 4 and Test 5 have different results? What would you add to the operator to change the result of Test 4?
+- In Test 6, why is it useful that nothing is written on the O-DU? What is the disadvantage?
+- In Test 7, what is a finalizer for? What would happen if you uninstalled the operator before deleting the `GNodeB`?
+
+When you have finished, do the clean-up of [B6](#b6-clean-up) (the `GNodeB` is already gone).
+
+---
+
+## Assignment: A Second gNodeB and Maintenance Mode
+
+In this assignment you create a second gNodeB, `milano`, and then add a new feature to the `GNodeB` resource: a **maintenance mode**. When a gNodeB is *paused*, the operator leaves its components alone, so that a technician can work on them by hand.
+
+You only edit YAML files. The operator already knows what to do when a `GNodeB` is paused, but the CRD does not have that field yet: adding it is your job.
+
+Write down what you observe at every step: you need it for the report.
+
+### Preparation
+You need the operator, the `GNodeB` `bologna` and the `netconf-client` pod of Module 2. If you already did the clean-up, repeat A2, B1 and B2. All commands are run **on your machine**, from the root of the repository.
+
+### Step 1: create a second gNodeB
+```bash
+cp netconf/examples/gnodeb-bologna.yaml netconf/examples/gnodeb-milano.yaml
+```
+Edit `gnodeb-milano.yaml`:
+- change the name of the resource to `milano`
+- change the three `o1` addresses to `192.168.1.110/24` (`o-du`), `192.168.1.120/24` (`o-cu-cp`) and `192.168.1.130/24` (`o-cu-up`)
+
+Apply it:
+```bash
+kubectl apply -f netconf/examples/gnodeb-milano.yaml
+kubectl get gnb -n netconf-lab -w      # Ctrl+C when milano is 3/3
+kubectl get pods -n netconf-lab
+kubectl exec -n neutralhost netconf-client -- network-check --namespace netconf-lab --prefix milano-
+```
+How many pods are there now? Did anything change for `bologna`?
+
+### Step 2: ask for a feature that does not exist
+Add `paused: true` to `gnodeb-milano.yaml`, under `spec:`
 ```yaml
-apiVersion: unibo.it/v1
-kind: Website
-metadata:
-  name: demo
 spec:
-  title: "My first site"
-  message: "Created by an operator!"
-  color: "lightblue"
+  paused: true
+  devices:
+    ...
 ```
-
-For every `Website` the operator creates and keeps in sync a ConfigMap, a Deployment and a Service. If somebody deletes or changes them by hand, the operator puts them back as described in the `Website` (this is the **reconciliation loop**).
-
-This module demonstrates:
-- What a CRD is and how it defines the "shape" of a custom resource
-- How an operator reacts to Kubernetes resources and reconciles the desired state
-- How RBAC limits what an operator can do
-- How to package and deploy an operator with Helm
-
-### Learning Objectives
-- Understand the operator pattern in Kubernetes and its real-world applications
-- Deploy an operator and its CRD with Helm
-- Create custom resources and observe the reconciliation loop
-- Extend a CRD to expose new features of the operator (replicas, logging sidecar)
-
-### Lab Steps
-
-#### 1. Install the Operator with Helm
 ```bash
-helm install website-operator operator/helm-website-operator --set image.tag=2026 -n website-operator --create-namespace
+kubectl apply -f netconf/examples/gnodeb-milano.yaml
 ```
-*This also applies the CRD found in `operator/helm-website-operator/crds/`.*
+The error is long because it prints the whole resource: the important part is at the **end**. Read it. Who rejects the file, Kubernetes or the operator?
 
-> **Why `--set image.tag=2026`?** The default values of the chart (`operator/helm-website-operator/values.yaml`) use the image tag `latest`. For this class you must override that value at install time to use the tag `2026`. Any value of `values.yaml` can be overridden this way, without editing the file.
-
-> **What is a CRD?**
-> A Custom Resource Definition (CRD) extends the Kubernetes API with a new resource type, such as `Website`. It describes which fields the new resource has (its *schema*). The CRD alone does nothing: the **operator** is the program that watches these resources and acts on them.
-
-Check the operator pod and the new resource type:
-```bash
-kubectl get pods -l app=website-operator -n website-operator
-kubectl get crd websites.unibo.it
-```
-
-#### 2. Create your first website
-```bash
-kubectl apply -f operator/examples/website-demo.yaml -n website-operator
-kubectl get websites -n website-operator
-```
-(`ws` is a shortcut for `websites`.) After a few seconds the `READY` column shows `1/1`.
-
-Look at what the operator created for you:
-```bash
-kubectl get configmap,deployment,service,pods -l app=website -n website-operator
-```
-Open the website. Either use the ClusterIP of the service (in the `website-operator` namespace):
-```bash
-CLUSTER_IP=$(kubectl get svc demo -n website-operator -o jsonpath='{.spec.clusterIP}')
-curl http://$CLUSTER_IP
-```
-or forward a local port and open <http://localhost:8080> in your browser:
-```bash
-kubectl port-forward svc/demo 8080:80 -n website-operator
-```
-
-#### 3. Watch the reconciliation loop
-Read the operator logs:
-```bash
-kubectl logs -l app=website-operator -n website-operator
-```
-
-Now change the website: edit `message` or `color` in `operator/examples/website-demo.yaml` and run `kubectl apply -f operator/examples/website-demo.yaml -n website-operator` again. The page changes without you touching nginx.
-
-Then try to break it. Delete the Deployment by hand and wait about 20 seconds:
-```bash
-kubectl delete deployment demo -n website-operator
-kubectl get deployment demo -w -n website-operator
-```
-The operator puts it back. This is what makes operators powerful: you declare *what* you want, the operator takes care of *how* to keep it true.
-
-#### 4. Exercise: more replicas (modify the CRD)
-Add `replicas: 3` under `spec:` in `operator/examples/website-demo.yaml` and apply it:
-```bash
-kubectl apply -f operator/examples/website-demo.yaml -n website-operator
-```
-Kubernetes rejects it with an error like `unknown field "spec.replicas"`. The CRD schema does not know the field yet, so it is not allowed.
-
-Open `operator/helm-website-operator/crds/website-crd.yaml`, find the `TODO (Step 2)` comment and replace it with the following (indentation matters: it must be aligned with `title`, `message` and `color`):
+### Step 3: extend the CRD
+Open `netconf/operator/helm-netconf-operator/crds/gnodeb-crd.yaml`, find `TODO (Assignment, step 3)` and replace it with the new field (indentation matters: `paused` must be aligned with `devices`):
 ```yaml
-                replicas:
-                  type: integer
-                  minimum: 1
-                  maximum: 5
+                paused:
+                  type: boolean
 ```
 Helm installs the files in `crds/` only the first time, so apply the CRD yourself, then retry:
 ```bash
-kubectl apply -f operator/helm-website-operator/crds/website-crd.yaml
-kubectl apply -f operator/examples/website-demo.yaml -n website-operator
-kubectl get websites -n website-operator
-kubectl get pods -l app=website,website=demo -n website-operator
+kubectl apply -f netconf/operator/helm-netconf-operator/crds/gnodeb-crd.yaml
+kubectl apply -f netconf/examples/gnodeb-milano.yaml
+kubectl get gnb -n netconf-lab
 ```
-You should now see three pods. The operator already knew how to handle `replicas`: the CRD was the only missing piece.
+If `kubectl apply` prints a warning about a missing `last-applied-configuration` annotation, you can ignore it. What is the phase of `milano` now?
 
-Extra: set `replicas: 10` and read the error message. Why is it rejected?
+Extra: write `paused: hello` and read the error. Why is it rejected? Put `paused: true` back.
 
-#### 5. Exercise: logging sidecar (modify the CRD)
-The operator can also add a **sidecar container** to every pod of the website. A sidecar is a second container running next to nginx in the same pod. Here nginx writes its access log to a file and the sidecar prints it with `tail -F`, so that you can read it with `kubectl logs -n website-operator`.
-
-Do the same as in Step 4: find `TODO (Step 3)` in the CRD and add the `logging` field:
-```yaml
-                logging:
-                  type: object
-                  properties:
-                    enabled:
-                      type: boolean
-```
-Apply the CRD, then add this to `spec:` of your `Website` and apply it:
-```yaml
-  logging:
-    enabled: true
-```
-Check that each pod now has 2 containers (`READY 2/2`), generate some visits and read the access log of the sidecar:
+### Step 4: test the maintenance mode
+Copy the file with the wrong address into the client, and send it to the O-DU of **both** gNodeBs (`f1-c` becomes `10.9.9.9`):
 ```bash
-kubectl get pods -l app=website,website=demo -n website-operator
-POD=$(kubectl get pods -l app=website,website=demo -o jsonpath='{.items[0].metadata.name}' -n website-operator)
-POD_IP=$(kubectl get pod $POD -o jsonpath='{.status.podIP}' -n website-operator)
-for i in 1 2 3; do curl -s -o /dev/null http://$POD_IP; done
-kubectl logs $POD -c log-sidecar -n website-operator
+kubectl cp netconf/assignment/. neutralhost/netconf-client:/tmp/assignment
+kubectl exec -n neutralhost netconf-client -- netconf-console2 --port 830 --user admin --password admin --db running --host bologna-o-du.netconf-lab.svc.cluster.local --edit-config /tmp/assignment/wrong-ip.xml
+kubectl exec -n neutralhost netconf-client -- netconf-console2 --port 830 --user admin --password admin --db running --host milano-o-du.netconf-lab.svc.cluster.local --edit-config /tmp/assignment/wrong-ip.xml
 ```
-
-#### 6. Clean Up
+Wait one minute, then check both:
 ```bash
-kubectl delete websites --all -n website-operator
-helm uninstall website-operator -n website-operator
-kubectl delete crd websites.unibo.it
+kubectl exec -n neutralhost netconf-client -- network-check --namespace netconf-lab --prefix bologna-
+kubectl exec -n neutralhost netconf-client -- network-check --namespace netconf-lab --prefix milano-
 ```
-Note that everything the operator created (ConfigMap, Deployment, Service) disappears together with the `Website`: the operator marks them as "owned" by it.
+(`command terminated with exit code 1` only means that `network-check` found a link that is not `OK`.)
+
+Now set `paused: false` in `gnodeb-milano.yaml`, apply it, wait one minute and check `milano` again.
+
+### Step 5: show the pause in `kubectl get`
+Find `TODO (Assignment, step 5)` in the CRD and replace it with a new column, aligned with the others:
+```yaml
+        - name: Paused
+          type: boolean
+          jsonPath: .spec.paused
+```
+```bash
+kubectl apply -f netconf/operator/helm-netconf-operator/crds/gnodeb-crd.yaml
+kubectl get gnb -n netconf-lab
+```
+Why is the column empty for `bologna`?
+
+### Step 6: delete the second gNodeB
+```bash
+kubectl delete gnb milano -n netconf-lab
+kubectl get gnb,deployment,service,pods -n netconf-lab
+```
+Who deleted the pods of `milano`? Check that `bologna` is still `Ready`.
+
+### What to hand in
+- Your `gnodeb-milano.yaml` and `gnodeb-crd.yaml`
+- The output of `kubectl get gnb` and `network-check` of step 4, with `paused: true` and with `paused: false`
+- The answers to these questions:
+  1. What did you have to write to get a second gNodeB? How would you have done it in Part A of the module?
+  2. When is the maintenance mode useful? What can go wrong if somebody forgets to turn it off?
+  3. In step 4, what is the difference between `bologna` and `milano`? Explain it with the reconciliation loop.
+  4. You added `paused` to the CRD. Would it work if the operator did not know this field? What if the operator knows it, but it is not in the CRD?
 
 **Troubleshooting tips:**
-- If the operator pod does not start, check its logs and events:
-	```bash
-	kubectl logs -l app=website-operator -n website-operator
-	kubectl describe pod -l app=website-operator -n website-operator
-	```
-- If nothing is created, ensure the operator is running and the `Website` was applied without errors.
-- If you see RBAC errors in the operator logs, review `operator/helm-website-operator/templates/rbac.yaml`.
+- `unknown field "spec.paused"` after step 3: the CRD was not applied, or `paused` is not aligned with `devices`.
+- `milano` is accepted but not `Paused`: check with `kubectl get pods -n netconf-operator` that the operator is running.
+- `milano` does not exist but `bologna` changed: you forgot to change the name in the copy.
 
-### Operator Recap: Why Operators Matter
-
-Kubernetes operators automate the management of complex applications and resources by extending the Kubernetes API with custom controllers. Operators continuously reconcile the desired state (as defined in custom resources) with the actual state in the cluster.
-
-**Key Benefits:**
-- Automate routine tasks (deploy, update, backup, scale, heal)
-- Enable custom logic for application lifecycle management
-- Integrate domain-specific knowledge into cluster operations
-- Improve reliability and reduce manual intervention
-
-**Telco/Enterprise Example:**
-In telco and enterprise environments, operators can manage network functions, databases, or middleware, ensuring high availability, automated failover, and seamless upgrades.
-
-**Lab Takeaway:**
-You deployed an operator, used a CRD to create a website with one small YAML, watched the operator heal what you deleted, and extended the CRD to scale the site and add a logging sidecar. Operators are widely used in production Kubernetes environments to turn operational knowledge into code.
-
----
-
-## Assignment: Log Rotation
-
-**Objective:** Your websites now write access logs, and logs only grow. Clean them up periodically in **three different ways**, check that each one works, and then compare them.
-
-| Part | Who runs the rotation | Where it is defined |
-|------|-----------------------|---------------------|
-| 1 | `cron` on your Linux machine | a line in your `crontab` |
-| 2 | a Kubernetes **CronJob** that you write | a YAML file you apply |
-| 3 | a Kubernetes **CronJob** created by the **operator** | one field of the `Website` |
-
-All three do the same thing: find the pods of the website and empty their access log with `kubectl exec`. What changes is **where** the automation lives and **who** has to set it up.
-
-**Prerequisites:**
-- The operator is installed and a `Website` named `demo` is running in the `website-operator` namespace with `replicas: 2` and `logging.enabled: true` (end of [Module 4](#module-4-custom-operator-lab-website-operator))
-- Commands are run from the root of the repository, cloned in your home directory (`~/advanced-kubernetes`)
-
-### Step 0: Generate some traffic
-
-The access log is empty without visitors. Start a pod that visits the `demo` website every 2 seconds:
-```bash
-kubectl apply -f assignment/traffic-generator.yaml -n website-operator
-```
-Check that the log is growing (it prints a new line every 2 seconds, Ctrl+C to stop):
-```bash
-POD=$(kubectl get pods -l app=website,website=demo -o jsonpath='{.items[0].metadata.name}' -n website-operator)
-kubectl logs $POD -c log-sidecar -f -n website-operator
-```
-
-**How to check that a rotation happened (all parts).** Count the lines in the access log of a pod: the number grows by about one line every 2 seconds and drops back to (almost) zero after each rotation.
-```bash
-kubectl exec $POD -c nginx -n website-operator -- wc -l /var/log/nginx/access.log
-```
-
-Do the three parts **in order**, and stop each one before starting the next, so that you always know who did the rotation.
-
-### Part 1: Linux cron (outside Kubernetes)
-
-`cron` is the classic Linux scheduler: a background service that runs commands at fixed times. Each user has a **crontab**, a list of lines in the form `<schedule> <command>`. A schedule has 5 fields: `minute hour day-of-month month day-of-week`. For example `*/5 * * * *` means *every 5 minutes*, and `0 3 * * *` means *every day at 03:00*.
-
-1. **Install and start cron** (it is not installed by default on Debian/Ubuntu):
-	```bash
-	sudo apt-get update && sudo apt-get install -y cron
-	sudo service cron start
-	sudo service cron status
-	```
-	> **WSL note:** WSL does not always start services by itself. After `wsl --shutdown` or a reboot of Windows, run `sudo service cron start` again, otherwise nothing will be executed.
-
-2. **Look at the script** [assignment/host-log-rotator.sh](assignment/host-log-rotator.sh). It runs on your machine and uses your `kubectl` to reach the cluster. Note the `PATH` and `KUBECONFIG` lines: cron starts commands with an almost empty environment, and without them `kubectl` would not be found. Run it once by hand to check that it works:
-	```bash
-	./assignment/host-log-rotator.sh
-	```
-
-3. **Schedule it.** Open your crontab (the first time you may be asked to choose an editor: `nano` is the simplest):
-	```bash
-	crontab -e
-	```
-	Add this line at the end, replacing `TODO` with a schedule that runs **every minute**, then save and exit:
-	```
-	TODO $HOME/advanced-kubernetes/assignment/host-log-rotator.sh >> $HOME/log-rotator.log 2>&1
-	```
-	`>> $HOME/log-rotator.log 2>&1` appends everything the script prints (and its errors) to a file, because a cron job has no terminal to print to.
-
-4. **Verify.** Check that the line is there, wait for the next minute and read the log of the rotation, then check the access log as shown in Step 0:
-	```bash
-	crontab -l
-	tail -f ~/log-rotator.log      # Ctrl+C to stop
-	```
-	You should see `Rotating logs on pod/demo-...` once per minute for each pod.
-
-5. **Stop it** before moving on: run `crontab -e` again and delete the line (or put a `#` in front of it).
-
-> **Think about it:** this works because your cluster has a single node and your machine has `kubectl` configured. Who would install this on a real cluster? On which machine? What happens if that machine is switched off? Can you see this rotation with `kubectl get ...`?
-
-### Part 2: Kubernetes CronJob (written by you)
-
-A **CronJob** is a standard Kubernetes resource (no CRD needed) that starts a Job on a schedule, like `cron` on Linux, but **inside the cluster**.
-
-The Job must enter every pod of your website and empty the access log. It needs the permission to do that, which is provided in `assignment/rbac.yaml`:
-```bash
-kubectl apply -f assignment/rbac.yaml -n website-operator
-```
-
-Open `assignment/log-rotator-cronjob.yaml` and complete the three `TODO`s:
-1. **`schedule`**: run it every minute (same syntax as in Part 1).
-2. **`labels`** of the pods created by the Job: `app: log-rotator`.
-3. **Label selector** (`-l`) used by the Job to find the pods of your website. Look at the labels set by the operator with:
-	```bash
-	kubectl get pods --show-labels -n website-operator
-	```
-	A selector with several labels is written `-l key1=value1,key2=value2`. Use the labels that identify **your** website only.
-
-Apply it and wait for the next minute:
-```bash
-kubectl apply -f assignment/log-rotator-cronjob.yaml -n website-operator
-kubectl get cronjob,jobs,pods -n website-operator
-kubectl logs -l app=log-rotator -n website-operator
-```
-You should see `Rotating logs on pod/...` in the logs of the Job pod, and the line count of the access log should drop (Step 0).
-
-**Stop it** before moving on:
-```bash
-kubectl delete -f assignment/log-rotator-cronjob.yaml -n website-operator
-kubectl delete -f assignment/rbac.yaml -n website-operator
-```
-
-### Part 3: CronJob created by the operator
-
-Here you write neither the CronJob nor its permissions. The operator already knows how to create them: the only missing piece is a field in the CRD to ask for it.
-
-In the `logging` section of `operator/helm-website-operator/crds/website-crd.yaml` add a second field next to `enabled`:
-```yaml
-                    rotateEvery:
-                      type: string
-```
-Apply the CRD, then set a schedule in `operator/examples/website-demo.yaml` and apply it:
-```yaml
-  logging:
-    enabled: true
-    rotateEvery: "* * * * *"
-```
-```bash
-kubectl apply -f operator/helm-website-operator/crds/website-crd.yaml
-kubectl apply -f operator/examples/website-demo.yaml
-kubectl get cronjob,serviceaccount,role,rolebinding -n website-operator
-```
-The operator created the CronJob **and** the ServiceAccount, Role and RoleBinding it needs. Wait for the next minute and check:
-```bash
-kubectl logs -l app=website-log-rotator -n website-operator
-```
-Then:
-- Change `rotateEvery` to run every 2 minutes, apply the `Website` again and check that the CronJob schedule changes (`kubectl get cronjob -n website-operator`).
-- Remove `rotateEvery` from the `Website` and apply it: what happens to the CronJob?
-
-### Reflection: comparing the three approaches
-
-Answer these questions in your report:
-- **Effort:** for each part, what did *you* have to write or configure to get the rotation working?
-- **Visibility:** for each part, how can someone else find out that a rotation is configured? (Hint: which ones appear in `kubectl get`?)
-- **Scalability:** imagine a cluster with 10 nodes and 50 websites. What would you have to do in each case? What happens if the machine where cron runs is switched off, or if a pod moves to another node?
-- **Lifecycle:** what happens to the rotation when the `Website` is deleted, in each case? And when the website is scaled to 3 replicas?
-- **Which approach is the best, and which one is the most scalable? Why?**
-
-**Take-away.** The Linux cron lives *outside* the cluster: it depends on one machine, it is invisible to Kubernetes, and it must be repeated by hand on every node or for every website. The CronJob moves the automation *inside* the cluster, where it is declarative, visible and independent of any machine, but someone still has to write it (with labels, selectors and RBAC) for every website. With the operator, the rotation becomes a **feature of the `Website` itself**: the developer of the operator writes the logic once, and every user turns it on with a single field, without knowing how CronJobs, selectors or permissions work. The operator also keeps it in sync (schedule changes, removal) and deletes it together with the website. This is the real value of an operator: operational knowledge packaged as code and offered to users through the API.
-
-**Troubleshooting tips:**
-- Part 1, `~/log-rotator.log` stays empty: cron is not running (`sudo service cron status`) or the crontab line is wrong (`crontab -l`). If it contains `kubectl: not found`, check the `PATH` line of the script.
-- Part 1, `Permission denied`: the script is not executable (`chmod +x assignment/host-log-rotator.sh`).
-- Part 2 / 3, the Job pod stays in `Error`: read its logs with `kubectl logs <job-pod> -n website-operator`.
-- `Rotating logs` is never printed: the selector probably matches no pod (`kubectl get pods -l <your selector> -n website-operator`).
-- Jobs are not created: check the `schedule` (`kubectl describe cronjob <name> -n website-operator`).
-
-**Clean Up:**
-```bash
-crontab -l    # make sure the line of Part 1 is gone
-kubectl delete -f assignment/traffic-generator.yaml -n website-operator
-kubectl delete cronjob log-rotator --ignore-not-found -n website-operator
-kubectl delete -f assignment/rbac.yaml --ignore-not-found -n website-operator
-```
-
----
-
-## Bonus Assignment: Telemetry
-
-
-**Objective:** Deploy a custom telemetry app, ensure Prometheus scrapes its metrics, and create a Grafana dashboard for visualization and analysis.
-
-**Prerequisites:**
-- Prometheus and Grafana are installed and running as per [Module 3](#module-3-telemetry)
-- You have access to your cluster via `kubectl` and Helm
-
-**Steps:**
-
-1. **Deploy the telemetry app using Helm in the assignment namespace:**
-	 - This command installs the telemetry app using the provided Helm chart, creating the `assignment` namespace if it does not exist.
-	 ```bash
-	 helm install assignment-app oci://ghcr.io/unusualfor/demo-app -n assignment --create-namespace
-	 ```
-
-2. **Verify the app is running in the assignment namespace:**
-	 - Check that the pod and service for the demo app are present and running.
-	 ```bash
-	 kubectl get pods -n assignment -l app=demo-app
-	 kubectl get svc -n assignment demo-app
-	 ```
-
-3. **Test metrics endpoint:**
-	 - Retrieve the ClusterIP of the demo-app service:
-		 ```bash
-		 CLUSTER_IP=$(kubectl get svc -n assignment demo-app -o jsonpath='{.spec.clusterIP}')
-		 ```
-	 - Access the metrics endpoint exposed by the app:
-		 ```bash
-		 curl http://$CLUSTER_IP:8000/metrics
-		 ```
-	 - You should see Prometheus-formatted metrics output. If not, check the pod logs and service configuration.
-
-4. **Check Prometheus targets:**
-	 - Prometheus is exposed via NodePort. Retrieve the Prometheus server URL:
-		 ```bash
-		 export PNODE_PORT=$(kubectl get --namespace prometheus -o jsonpath="{.spec.ports[0].nodePort}" services prometheus-server)
-		 export PNODE_IP=$(kubectl get nodes -o jsonpath="{.items[0].status.addresses[0].address}")
-		 echo "Prometheus UI: http://$PNODE_IP:$PNODE_PORT"
-		 ```
-	 - Query Prometheus targets to confirm your app appears in `activeTargets` and is `up`:
-		 ```bash
-		 curl http://$PNODE_IP:$PNODE_PORT/api/v1/targets | jq . | grep assignment
-		 ```
-
-		 or just access the following and filter per *assignment*:
-		 
-		 ```bash
-		 echo "Prometheus UI - Targets: http://$PNODE_IP:$PNODE_PORT/targets"
-		 ```
-
-	 - If your app does not appear or is not `up`, check the app's service annotations and Prometheus scrape configuration.
-
-5. **Build a dashboard in Grafana:**
-	 - After confirming metrics are available, create a custom dashboard or panel in Grafana using the metrics exposed by your app (e.g., request count, latency, memory usage).
-	 Check again with 
-	 ```bash
-	 CLUSTER_IP=$(kubectl get svc -n assignment demo-app -o jsonpath='{.spec.clusterIP}')
-	 curl http://$CLUSTER_IP:8000/metrics
-	 ```
-	 which are the available metrics and use them appropriately (hint: some of them start with *demo_app*). 
-	 
-	 - Example tasks:
-		 - Visualize request rate over time
-		 - Show average or maximum latency
-		 - Display current memory usage
-
-	 - Use Prometheus as the data source and select your app's metrics for visualization.
-
-	 - Make sure to create multiple panels and, for each panel itself try to relate some metrics together (e.g. how many requests were created and which was the request latency, shown in the same panel).
-
-**Troubleshooting tips:**
-- If the app pod is not running, check its logs and events:
-	```bash
-	kubectl logs <pod-name> -n assignment
-	kubectl describe pod <pod-name> -n assignment
-	```
-- If metrics are not exposed, verify the app's configuration and that the `/metrics` endpoint is reachable.
-- If Prometheus does not scrape the app, check service annotations and Prometheus configuration.
-- If Grafana does not display metrics, verify the data source and query settings.
-
-**Clean Up:**
-To remove the assignment app and its resources:
-```bash
-helm uninstall assignment-app -n assignment
-```
+When you have finished, do the clean-up of [B6](#b6-clean-up).
 
 ---
 
@@ -1259,8 +842,6 @@ helm uninstall assignment-app -n assignment
 - [Kubernetes Documentation](https://kubernetes.io/docs/) — Official docs for all Kubernetes concepts and APIs
 - [k0s Documentation](https://docs.k0sproject.io/latest/) — Lightweight Kubernetes distribution used in this course
 - [Helm Documentation](https://helm.sh/docs/) — Kubernetes package manager and chart reference
-- [Prometheus Documentation](https://prometheus.io/docs/introduction/overview/) — Metrics collection and monitoring
-- [Grafana Documentation](https://grafana.com/docs/) — Visualization and dashboarding platform
 - [Istio Documentation](https://istio.io/latest/docs/) — Service mesh for traffic management, security, and observability
 - [Kiali Documentation](https://kiali.io/) — Istio observability and service mesh visualization
 

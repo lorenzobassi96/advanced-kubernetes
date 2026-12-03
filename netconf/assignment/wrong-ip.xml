@@ -1,0 +1,13 @@
+<!-- A wrong address on f1-c of the O-DU (the IP plan says 10.0.1.1/30). -->
+<interfaces xmlns="urn:ietf:params:xml:ns:yang:ietf-interfaces" xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0">
+  <interface>
+    <name>f1-c</name>
+    <ipv4 xmlns="urn:ietf:params:xml:ns:yang:ietf-ip" nc:operation="replace">
+      <enabled>true</enabled>
+      <address>
+        <ip>10.9.9.9</ip>
+        <prefix-length>30</prefix-length>
+      </address>
+    </ipv4>
+  </interface>
+</interfaces>

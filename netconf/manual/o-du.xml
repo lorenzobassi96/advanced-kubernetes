@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interfaces xmlns="urn:ietf:params:xml:ns:yang:ietf-interfaces">
+  <interface>
+    <name>o1</name>
+    <ipv4 xmlns="urn:ietf:params:xml:ns:yang:ietf-ip"
+          xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0"
+          nc:operation="replace">
+      <enabled>true</enabled>
+      <address>
+        <ip>TODO</ip>
+        <prefix-length>TODO</prefix-length>
+      </address>
+    </ipv4>
+  </interface>
+  <interface>
+    <name>f1-c</name>
+    <ipv4 xmlns="urn:ietf:params:xml:ns:yang:ietf-ip"
+          xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0"
+          nc:operation="replace">
+      <enabled>true</enabled>
+      <address>
+        <ip>TODO</ip>
+        <prefix-length>TODO</prefix-length>
+      </address>
+    </ipv4>
+  </interface>
+  <interface>
+    <name>f1-u</name>
+    <ipv4 xmlns="urn:ietf:params:xml:ns:yang:ietf-ip"
+          xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0"
+          nc:operation="replace">
+      <enabled>true</enabled>
+      <address>
+        <ip>TODO</ip>
+        <prefix-length>TODO</prefix-length>
+      </address>
+    </ipv4>
+  </interface>
+</interfaces>
