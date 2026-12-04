@@ -3,7 +3,9 @@
 
 Connects with NETCONF to the O-DU, O-CU-CP and O-CU-UP through the FQDN of
 their Services, reads the running configuration of their interfaces and
-checks that both ends of every link (F1-C, F1-U, E1, O1) are consistent.
+checks that both ends of every link (F1 midhaul, backhaul) are consistent.
+The fronthaul has only one NETCONF end (the O-RU is not a NETCONF device):
+its address is only checked against the expected network.
 
 Usage (inside the netconf-client container):
   network-check                              # components installed with Helm
@@ -28,12 +30,13 @@ NS_IP = "urn:ietf:params:xml:ns:yang:ietf-ip"
 COMPONENTS = ["o-du", "o-cu-cp", "o-cu-up"]
 
 # (name, component1, interface1, component2, interface2, expected network)
+# component2 None: the other end is not a NETCONF device (O-RU, core network)
 LINKS = [
-    ("F1-C (O-DU <-> O-CU-CP)",   "o-du",    "f1-c", "o-cu-cp", "f1-c", "10.0.1.0/30"),
-    ("F1-U (O-DU <-> O-CU-UP)",   "o-du",    "f1-u", "o-cu-up", "f1-u", "10.0.2.0/30"),
-    ("E1 (O-CU-CP <-> O-CU-UP)",  "o-cu-cp", "e1",   "o-cu-up", "e1",   "10.0.3.0/30"),
-    ("O1 (O-DU <-> O-CU-CP)",     "o-du",    "o1",   "o-cu-cp", "o1",   "192.168.1.0/24"),
-    ("O1 (O-CU-CP <-> O-CU-UP)",  "o-cu-cp", "o1",   "o-cu-up", "o1",   "192.168.1.0/24"),
+    ("Fronthaul (O-DU <-> O-RU)",         "o-du",    "fh",         None,      None,         "10.0.0.0/24"),
+    ("F1 midhaul (O-DU <-> O-CU-CP)",     "o-du",    "f1-midhaul", "o-cu-cp", "f1-midhaul", "10.0.1.0/24"),
+    ("F1 midhaul (O-DU <-> O-CU-UP)",     "o-du",    "f1-midhaul", "o-cu-up", "f1-midhaul", "10.0.1.0/24"),
+    ("F1 midhaul (O-CU-CP <-> O-CU-UP)",  "o-cu-cp", "f1-midhaul", "o-cu-up", "f1-midhaul", "10.0.1.0/24"),
+    ("Backhaul (O-CU-CP <-> O-CU-UP)",    "o-cu-cp", "backhaul",   "o-cu-up", "backhaul",   "10.0.2.0/24"),
 ]
 
 
@@ -88,7 +91,24 @@ def read_component(comp, port, user, password):
         )
 
 
+def check_end(components, c1, i1, expected):
+    """A link with a single NETCONF end: check only its address."""
+    a = components[c1]
+    if a.error:
+        return "ERROR", "component not reachable"
+    itf = a.interfaces.get(i1)
+    if not itf:
+        return "ERROR", f"{c1}:{i1} not found"
+    if not itf.address:
+        return "WARN", f"{c1}:{i1} has no IP"
+    if str(itf.address.network) != expected:
+        return "ERROR", f"{c1}:{i1} is {itf.address}, not in {expected}"
+    return "OK", f"{itf.address}"
+
+
 def check_link(components, c1, i1, c2, i2, expected):
+    if c2 is None:
+        return check_end(components, c1, i1, expected)
     a, b = components[c1], components[c2]
     if a.error or b.error:
         return "ERROR", "component not reachable"
@@ -134,7 +154,7 @@ def run_check(args):
     for name, c1, i1, c2, i2, expected in LINKS:
         status, details = check_link(components, c1, i1, c2, i2, expected)
         all_ok &= status == "OK"
-        print(f"  {name:28} {status:6} {details}")
+        print(f"  {name:34} {status:6} {details}")
     print()
 
     print("Interfaces:")
@@ -145,15 +165,15 @@ def run_check(args):
         for itf in sorted(comp.interfaces.values(), key=lambda i: i.name):
             state = "up  " if itf.enabled else "down"
             addr = str(itf.address) if itf.address else "no IP"
-            print(f"    {itf.name:6} {state} {addr:18} {itf.description}")
+            print(f"    {itf.name:10} {state} {addr:18} {itf.description}")
     print()
     return all_ok
 
 
 def main():
     parser = argparse.ArgumentParser(description="Check the O-RAN NETCONF lab network.")
-    parser.add_argument("--namespace", default="netconf-lab",
-                        help="namespace of the components (default: netconf-lab)")
+    parser.add_argument("--namespace", default="ran",
+                        help="namespace of the components (default: ran)")
     parser.add_argument("--prefix", default="",
                         help="prefix of the Service names, e.g. 'bologna-' for a GNodeB "
                              "named bologna (default: none)")

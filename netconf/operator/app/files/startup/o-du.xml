@@ -1,21 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <interfaces xmlns="urn:ietf:params:xml:ns:yang:ietf-interfaces">
   <interface>
-    <name>o1</name>
+    <name>fh</name>
     <type xmlns:ianaift="urn:ietf:params:xml:ns:yang:iana-if-type">ianaift:ethernetCsmacd</type>
-    <description>O1 management towards the SMO</description>
+    <description>Fronthaul towards the O-RU</description>
     <enabled>true</enabled>
   </interface>
   <interface>
-    <name>f1-c</name>
+    <name>f1-midhaul</name>
     <type xmlns:ianaift="urn:ietf:params:xml:ns:yang:iana-if-type">ianaift:ethernetCsmacd</type>
-    <description>F1-C towards O-CU-CP</description>
-    <enabled>true</enabled>
-  </interface>
-  <interface>
-    <name>f1-u</name>
-    <type xmlns:ianaift="urn:ietf:params:xml:ns:yang:iana-if-type">ianaift:ethernetCsmacd</type>
-    <description>F1-U towards O-CU-UP</description>
+    <description>F1 midhaul towards O-CU-CP and O-CU-UP</description>
     <enabled>true</enabled>
   </interface>
 </interfaces>

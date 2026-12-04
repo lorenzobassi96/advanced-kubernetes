@@ -1,8 +1,10 @@
 """NETCONF operator.
 
 For every `GNodeB` custom resource it:
-  - creates one Multus NetworkAttachmentDefinition per link (f1-c, f1-u, e1,
-    o1): a Linux bridge that connects the components with that interface
+  - creates one Multus NetworkAttachmentDefinition per link (fh, f1-midhaul,
+    backhaul): a Linux bridge that connects the components with that interface.
+    f1-midhaul is private to the gNodeB; fh and backhaul are shared with the
+    simulated O-RU and core network, installed (and configured) by the Helm chart
   - deploys one simulated O-RAN NETCONF device (O-DU, O-CU-CP, O-CU-UP)
     per entry of spec.devices (ConfigMaps with YANG modules and startup
     config, Deployment, Service). Multus adds the interfaces to the pod, with
@@ -33,6 +35,10 @@ NETWORKS_ANNOTATION = "k8s.v1.cni.cncf.io/networks"
 DEVICE_IMAGE = "ghcr.io/notconf/notconf:14265929521"
 TOOLS_IMAGE = "busybox:1.37"
 NETCONF_PORT = 830
+# Links that leave the gNodeB: they use a fixed bridge, the same one used by the
+# O-RU and the core network of the Helm chart (templates/ran-endpoints.yaml).
+# Every other link gets its own bridge for each GNodeB.
+SHARED_BRIDGES = {"fh": "ran-fh", "backhaul": "ran-backhaul"}
 TIMER_INTERVAL = 20  # seconds between two periodic checks
 NETCONF_USER = NETCONF_PASSWORD = "admin"
 
@@ -74,8 +80,10 @@ def link_network(network, link, namespace):
     All the components with an interface named `link` are attached to it.
     The addresses are given per pod (annotation), so IPAM is "static".
     """
-    # Linux bridge names are 15 characters at most: use a short hash.
-    bridge = "gnb" + hashlib.sha1(f"{namespace}/{network}/{link}".encode()).hexdigest()[:10]
+    bridge = SHARED_BRIDGES.get(link)
+    if not bridge:
+        # Linux bridge names are 15 characters at most: use a short hash.
+        bridge = "gnb" + hashlib.sha1(f"{namespace}/{network}/{link}".encode()).hexdigest()[:10]
     config = {"cniVersion": "0.3.1", "type": "bridge", "bridge": bridge,
               "ipam": {"type": "static"}}
     return {
@@ -123,22 +131,14 @@ def deployment(network, device, namespace, networks):
                             {"name": "yang", "mountPath": "/yang-modules"},
                         ],
                     }],
-                    "containers": [
-                        {
-                            "name": "netconf",
-                            "image": DEVICE_IMAGE,
-                            "ports": [{"name": "netconf", "containerPort": NETCONF_PORT}],
-                            "readinessProbe": {"tcpSocket": {"port": NETCONF_PORT},
-                                               "periodSeconds": 3},
-                            "volumeMounts": [{"name": "yang", "mountPath": "/yang-modules"}],
-                        },
-                        {
-                            # Same network as the device: use it for ip and ping.
-                            "name": "tools",
-                            "image": TOOLS_IMAGE,
-                            "command": ["sleep", "infinity"],
-                        },
-                    ],
+                    "containers": [{
+                        "name": "netconf",
+                        "image": DEVICE_IMAGE,
+                        "ports": [{"name": "netconf", "containerPort": NETCONF_PORT}],
+                        "readinessProbe": {"tcpSocket": {"port": NETCONF_PORT},
+                                           "periodSeconds": 3},
+                        "volumeMounts": [{"name": "yang", "mountPath": "/yang-modules"}],
+                    }],
                     "volumes": [
                         {"name": "yang-src",
                          "configMap": {"name": f"{network}-yang-modules"}},
@@ -164,7 +164,7 @@ def service(network, device, namespace):
 
 # -------------------------------------------------------------- NETCONF
 def desired_addresses(interfaces):
-    """[{name: f1-c, ipv4: 10.0.1.1/30}] -> {"f1-c": ("10.0.1.1", 30)}"""
+    """[{name: fh, ipv4: 10.0.0.1/24}] -> {"fh": ("10.0.0.1", 24)}"""
     result = {}
     for itf in interfaces:
         addr = ipaddress.ip_interface(itf["ipv4"])
@@ -173,7 +173,7 @@ def desired_addresses(interfaces):
 
 
 def read_addresses(conn):
-    """Return {"f1-c": {("10.0.1.1", 30)}, ...} from the running datastore."""
+    """Return {"fh": {("10.0.0.1", 24)}, ...} from the running datastore."""
     flt = f'<interfaces xmlns="{NS_IF}"/>'
     reply = conn.get_config(source="running", filter=("subtree", flt))
     root = etree.fromstring(reply.data_xml.encode())
@@ -208,7 +208,7 @@ def netconf_session(host):
 
 
 def fmt(addrs):
-    """{("10.0.1.1", 30)} -> "10.0.1.1/30", set() -> "no IP" """
+    """{("10.0.0.1", 24)} -> "10.0.0.1/24", set() -> "no IP" """
     return ", ".join(f"{ip}/{prefix}" for ip, prefix in sorted(addrs)) or "no IP"
 
 

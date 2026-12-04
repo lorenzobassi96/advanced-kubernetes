@@ -2,3 +2,17 @@ image:
   repository: lorenzobassi/netconf-operator
   tag: latest
   pullPolicy: Always
+
+# Static endpoints outside the gNodeB, installed with the operator.
+# The operator does not configure them: they only answer to ping.
+# They need Multus (NetworkAttachmentDefinition).
+ranEndpoints:
+  image: nicolaka/netshoot:v0.17
+  # Core network (5GC): reached by the O-CU-CP and O-CU-UP on the backhaul
+  coreNetwork:
+    bridge: ran-backhaul   # same bridge names as SHARED_BRIDGES in the operator
+    ipv4: 10.0.2.100/24
+  # Simulated O-RU: reached by the O-DU on the fronthaul
+  ruSimulated:
+    bridge: ran-fh
+    ipv4: 10.0.0.100/24

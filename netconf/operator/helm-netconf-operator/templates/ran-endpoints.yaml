@@ -1,0 +1,66 @@
+# Two static endpoints outside the gNodeB, each with one Multus interface:
+#   core-network  backhaul  (reached by the O-CU-CP and the O-CU-UP)
+#   ru-simulated  fh        (reached by the O-DU)
+# The operator attaches the gNodeB components to the same Linux bridges
+# (ran-backhaul, ran-fh), but it never creates or configures these pods.
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: core-network-backhaul
+spec:
+  config: '{"cniVersion": "0.3.1", "type": "bridge", "bridge": "{{ .Values.ranEndpoints.coreNetwork.bridge }}", "ipam": {"type": "static"}}'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: core-network
+  labels:
+    app: core-network
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: core-network
+  template:
+    metadata:
+      labels:
+        app: core-network
+      annotations:
+        k8s.v1.cni.cncf.io/networks: '[{"name": "core-network-backhaul", "interface": "backhaul", "ips": ["{{ .Values.ranEndpoints.coreNetwork.ipv4 }}"]}]'
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: core-network
+          image: {{ .Values.ranEndpoints.image }}
+          command: ["sleep", "infinity"]
+---
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: ru-simulated-fh
+spec:
+  config: '{"cniVersion": "0.3.1", "type": "bridge", "bridge": "{{ .Values.ranEndpoints.ruSimulated.bridge }}", "ipam": {"type": "static"}}'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ru-simulated
+  labels:
+    app: ru-simulated
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ru-simulated
+  template:
+    metadata:
+      labels:
+        app: ru-simulated
+      annotations:
+        k8s.v1.cni.cncf.io/networks: '[{"name": "ru-simulated-fh", "interface": "fh", "ips": ["{{ .Values.ranEndpoints.ruSimulated.ipv4 }}"]}]'
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: ru-simulated
+          image: {{ .Values.ranEndpoints.image }}
+          command: ["sleep", "infinity"]

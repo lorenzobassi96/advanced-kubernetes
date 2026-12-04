@@ -1,21 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <interfaces xmlns="urn:ietf:params:xml:ns:yang:ietf-interfaces">
   <interface>
-    <name>o1</name>
+    <name>f1-midhaul</name>
     <type xmlns:ianaift="urn:ietf:params:xml:ns:yang:iana-if-type">ianaift:ethernetCsmacd</type>
-    <description>O1 management towards the SMO</description>
+    <description>F1 midhaul towards the O-DU and O-CU-CP</description>
     <enabled>true</enabled>
   </interface>
   <interface>
-    <name>f1-u</name>
+    <name>backhaul</name>
     <type xmlns:ianaift="urn:ietf:params:xml:ns:yang:iana-if-type">ianaift:ethernetCsmacd</type>
-    <description>F1-U towards O-DU</description>
-    <enabled>true</enabled>
-  </interface>
-  <interface>
-    <name>e1</name>
-    <type xmlns:ianaift="urn:ietf:params:xml:ns:yang:iana-if-type">ianaift:ethernetCsmacd</type>
-    <description>E1 towards O-CU-CP</description>
+    <description>Backhaul towards the core network</description>
     <enabled>true</enabled>
   </interface>
 </interfaces>
