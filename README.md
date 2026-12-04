@@ -569,6 +569,39 @@ exit
 ```
 Why does the last one fail? Look at the IP plan and the figure.
 
+Now enter the O-CU-CP:
+```bash
+kubectl debug -n ran -it $(kubectl get pod -n ran -l network=bologna,device=o-cu-cp -o name) \
+  --image=nicolaka/netshoot:v0.17 --target=netconf -- bash
+```
+Inside the O-CU-CP:
+```bash
+ip -4 -br addr            # eth0, f1-midhaul, backhaul
+ping -c 2 10.0.1.1        # F1 midhaul: O-DU
+ping -c 2 10.0.1.3        # F1 midhaul: O-CU-UP
+ping -c 2 10.0.2.2        # backhaul: O-CU-UP
+ping -c 2 10.0.2.100      # backhaul: core-network
+ping -c 2 10.0.0.100      # fronthaul: ru-simulated
+exit
+```
+
+And the O-CU-UP:
+```bash
+kubectl debug -n ran -it $(kubectl get pod -n ran -l network=bologna,device=o-cu-up -o name) \
+  --image=nicolaka/netshoot:v0.17 --target=netconf -- bash
+```
+Inside the O-CU-UP:
+```bash
+ip -4 -br addr            # eth0, f1-midhaul, backhaul
+ping -c 2 10.0.1.1        # F1 midhaul: O-DU
+ping -c 2 10.0.1.2        # F1 midhaul: O-CU-CP
+ping -c 2 10.0.2.1        # backhaul: O-CU-CP
+ping -c 2 10.0.2.100      # backhaul: core-network
+ping -c 2 10.0.0.100      # fronthaul: ru-simulated
+exit
+```
+Why can't the two central units reach `ru-simulated`?
+
 `core-network` and `ru-simulated` run `netshoot` themselves, so you can enter them with `kubectl exec`. From the core network, ping the two central units on the backhaul:
 ```bash
 kubectl exec -n ran -it deploy/core-network -- bash
