@@ -1,5 +1,0 @@
-apiVersion: v2
-name: netconf-devices
-description: Simulated O-RAN NETCONF devices (O-DU, O-CU-CP, O-CU-UP) to be configured by hand
-type: application
-version: 0.1.0

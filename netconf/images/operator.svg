@@ -15,7 +15,7 @@
   </defs>
 
   <rect width="980" height="640" fill="#ffffff"/>
-  <text x="490" y="34" text-anchor="middle" font-size="22" font-weight="bold" fill="#222">Part B: the operator applies the configuration</text>
+  <text x="490" y="34" text-anchor="middle" font-size="22" font-weight="bold" fill="#222">The operator deploys, connects and configures the gNodeB</text>
 
   <!-- SMO -->
   <rect x="20" y="75" width="215" height="175" rx="10" fill="#fff4e0" stroke="#e08a00" stroke-width="2"/>
@@ -104,9 +104,14 @@
     <rect x="882" y="460" width="46" height="24" rx="4" fill="#f1ebfb" stroke="#7a52c7"/><text x="905" y="477" text-anchor="middle" font-size="11" font-family="monospace">e1</text>
   </g>
 
+  <!-- links -->
+  <rect x="615" y="515" width="322" height="36" rx="6" fill="#fff4e0" stroke="#e08a00"/>
+  <text x="625" y="530" font-size="11" font-weight="bold" fill="#b36b00">Links (Multus): f1-c, f1-u, e1, o1</text>
+  <text x="625" y="545" font-size="11" fill="#444">one bridge per link, addresses from the GNodeB</text>
+
   <!-- 3. create -->
   <line x1="540" y1="135" x2="598" y2="135" stroke="#7a52c7" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
-  <text x="600" y="92" font-size="12" font-weight="bold" fill="#7a52c7">③ creates Deployments, Services, ConfigMaps</text>
+  <text x="600" y="92" font-size="12" font-weight="bold" fill="#7a52c7">③ creates links (Multus), Deployments, Services</text>
 
   <!-- 4. NETCONF -->
   <line x1="525" y1="350" x2="613" y2="203" stroke="#1f5fc4" stroke-width="2.5" marker-end="url(#arrow-blue)"/>

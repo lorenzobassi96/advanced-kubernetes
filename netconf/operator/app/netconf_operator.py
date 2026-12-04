@@ -1,18 +1,24 @@
 """NETCONF operator.
 
 For every `GNodeB` custom resource it:
+  - creates one Multus NetworkAttachmentDefinition per link (f1-c, f1-u, e1,
+    o1): a Linux bridge that connects the components with that interface
   - deploys one simulated O-RAN NETCONF device (O-DU, O-CU-CP, O-CU-UP)
-    per entry of spec.devices
-    (ConfigMaps with YANG modules and startup config, Deployment, Service)
+    per entry of spec.devices (ConfigMaps with YANG modules and startup
+    config, Deployment, Service). Multus adds the interfaces to the pod, with
+    the addresses of the resource; when an address changes the pod is restarted
   - connects to each device with NETCONF and configures the IPv4 address of
     its interfaces as described in the resource
   - every 20 seconds reads the configuration back and fixes any difference
     (device restarted, address changed by hand, resource edited)
   - does nothing while spec.paused is true
 """
+import hashlib
 import ipaddress
+import json
 import logging
 import pathlib
+import threading
 
 import kopf
 import kubernetes.client as k8s
@@ -21,10 +27,13 @@ from lxml import etree
 from ncclient import manager
 
 GROUP, VERSION, PLURAL = "unibo.it", "v1", "gnodebs"
+NAD_GROUP, NAD_VERSION, NAD_PLURAL = "k8s.cni.cncf.io", "v1", "network-attachment-definitions"
+NETWORKS_ANNOTATION = "k8s.v1.cni.cncf.io/networks"
 
 DEVICE_IMAGE = "ghcr.io/notconf/notconf:14265929521"
-INIT_IMAGE = "busybox:1.37"
+TOOLS_IMAGE = "busybox:1.37"
 NETCONF_PORT = 830
+TIMER_INTERVAL = 20  # seconds between two periodic checks
 NETCONF_USER = NETCONF_PASSWORD = "admin"
 
 FILES = pathlib.Path(__file__).parent / "files"
@@ -38,15 +47,10 @@ def labels_for(network, device):
     return {"app": "netconf-device", "network": network, "device": device}
 
 
-def _create_or_replace(read, create, replace, name, namespace, body):
-    try:
-        read(name, namespace)
-    except ApiException as e:
-        if e.status != 404:
-            raise
-        create(namespace, body)
-    else:
-        replace(name, namespace, body)
+def known_interfaces(device):
+    """Interfaces of a device type, from its startup configuration."""
+    root = etree.parse(str(FILES / "startup" / f"{device}.xml"))
+    return {n.text for n in root.iter(f"{{{NS_IF}}}name")}
 
 
 # ------------------------------------------------------------- manifests
@@ -64,7 +68,33 @@ def startup_configmap(network, device, namespace):
             "data": {f"{device}-config.xml": xml}}
 
 
-def deployment(network, device, namespace):
+def link_network(network, link, namespace):
+    """Multus NetworkAttachmentDefinition: a Linux bridge for one link.
+
+    All the components with an interface named `link` are attached to it.
+    The addresses are given per pod (annotation), so IPAM is "static".
+    """
+    # Linux bridge names are 15 characters at most: use a short hash.
+    bridge = "gnb" + hashlib.sha1(f"{namespace}/{network}/{link}".encode()).hexdigest()[:10]
+    config = {"cniVersion": "0.3.1", "type": "bridge", "bridge": bridge,
+              "ipam": {"type": "static"}}
+    return {
+        "apiVersion": f"{NAD_GROUP}/{NAD_VERSION}",
+        "kind": "NetworkAttachmentDefinition",
+        "metadata": {"name": f"{network}-{link}", "namespace": namespace,
+                     "labels": {"app": "netconf-link", "network": network, "link": link}},
+        "spec": {"config": json.dumps(config)},
+    }
+
+
+def networks_annotation(network, interfaces):
+    """Tell Multus which interfaces to add to the pod, and with which address."""
+    return json.dumps([{"name": f"{network}-{itf['name']}", "interface": itf["name"],
+                        "ips": [itf["ipv4"]]}
+                       for itf in sorted(interfaces, key=lambda i: i["name"])])
+
+
+def deployment(network, device, namespace, networks):
     name = f"{network}-{device}"
     labels = labels_for(network, device)
     prepare = ("for f in /src/yang/*; do cp \"$f\" \"/yang-modules/$(basename \"$f\" "
@@ -74,14 +104,18 @@ def deployment(network, device, namespace):
         "metadata": {"name": name, "namespace": namespace, "labels": labels},
         "spec": {
             "replicas": 1,
+            # Stop the old pod before starting the new one: two pods with the
+            # same addresses must never be on the same link.
+            "strategy": {"type": "Recreate"},
             "selector": {"matchLabels": labels},
             "template": {
-                "metadata": {"labels": labels},
+                "metadata": {"labels": labels,
+                             "annotations": {NETWORKS_ANNOTATION: networks}},
                 "spec": {
                     "terminationGracePeriodSeconds": 5,
                     "initContainers": [{
                         "name": "prepare-yang",
-                        "image": INIT_IMAGE,
+                        "image": TOOLS_IMAGE,
                         "command": ["sh", "-c", prepare],
                         "volumeMounts": [
                             {"name": "yang-src", "mountPath": "/src/yang"},
@@ -89,14 +123,22 @@ def deployment(network, device, namespace):
                             {"name": "yang", "mountPath": "/yang-modules"},
                         ],
                     }],
-                    "containers": [{
-                        "name": "netconf",
-                        "image": DEVICE_IMAGE,
-                        "ports": [{"name": "netconf", "containerPort": NETCONF_PORT}],
-                        "readinessProbe": {"tcpSocket": {"port": NETCONF_PORT},
-                                           "periodSeconds": 3},
-                        "volumeMounts": [{"name": "yang", "mountPath": "/yang-modules"}],
-                    }],
+                    "containers": [
+                        {
+                            "name": "netconf",
+                            "image": DEVICE_IMAGE,
+                            "ports": [{"name": "netconf", "containerPort": NETCONF_PORT}],
+                            "readinessProbe": {"tcpSocket": {"port": NETCONF_PORT},
+                                               "periodSeconds": 3},
+                            "volumeMounts": [{"name": "yang", "mountPath": "/yang-modules"}],
+                        },
+                        {
+                            # Same network as the device: use it for ip and ping.
+                            "name": "tools",
+                            "image": TOOLS_IMAGE,
+                            "command": ["sleep", "infinity"],
+                        },
+                    ],
                     "volumes": [
                         {"name": "yang-src",
                          "configMap": {"name": f"{network}-yang-modules"}},
@@ -159,98 +201,284 @@ def config_xml(changes):
             f'<interfaces xmlns="{NS_IF}">{interfaces}</interfaces></config>')
 
 
-def configure_device(host, wanted, logger, device):
-    """Apply the wanted addresses if they differ. Returns the number of changes."""
-    with manager.connect(host=host, port=NETCONF_PORT, username=NETCONF_USER,
-                         password=NETCONF_PASSWORD, hostkey_verify=False,
-                         look_for_keys=False, allow_agent=False, timeout=10) as conn:
-        current = read_addresses(conn)
-        missing = sorted(set(wanted) - set(current))
-        if missing:
-            raise ValueError(f"interface {', '.join(missing)} does not exist on this device "
-                             f"(available: {', '.join(sorted(current))})")
-        changes = {name: addr for name, addr in wanted.items()
-                   if current.get(name) != {addr}}
-        if changes:
-            conn.edit_config(target="running", config=config_xml(changes))
-            for name, (ip, prefix) in changes.items():
-                logger.info(f"{device}: {name} set to {ip}/{prefix} via NETCONF")
-        return len(changes)
+def netconf_session(host):
+    return manager.connect(host=host, port=NETCONF_PORT, username=NETCONF_USER,
+                           password=NETCONF_PASSWORD, hostkey_verify=False,
+                           look_for_keys=False, allow_agent=False, timeout=10)
 
 
-# ------------------------------------------------------------- reconcile
+def fmt(addrs):
+    """{("10.0.1.1", 30)} -> "10.0.1.1/30", set() -> "no IP" """
+    return ", ".join(f"{ip}/{prefix}" for ip, prefix in sorted(addrs)) or "no IP"
+
+
+# ----------------------------------------------------------------- logs
+# The operator prints one block of lines per reconciliation cycle, with the
+# steps of the control loop:
+#   WATCH    Kubernetes notifies the operator that a GNodeB changed
+#   TRIGGER  why this cycle runs: an event (create, update, resume) or the timer
+#   DESIRED  what the GNodeB asks for (spec)
+#   OBSERVE  what really exists (Kubernetes objects, NETCONF configuration)
+#   DIFF     differences between desired and observed state
+#   ACT      what the operator does to remove the differences
+#   STATUS   what it writes back in the GNodeB (status)
+LOG = logging.getLogger("gnodeb")
+_cycles = {}
+_locks = {}
+_guard = threading.Lock()
+_generations = {}
+
+
+class Cycle:
+    def __init__(self, namespace, name, trigger):
+        key = (namespace, name)
+        self.prefix = f"[{namespace}/{name}]"
+        self.number = _cycles[key] = _cycles.get(key, 0) + 1
+        self.actions = 0
+        LOG.info(f"{self.prefix} ===== reconciliation cycle #{self.number} =====")
+        self.log("TRIGGER", trigger)
+
+    def log(self, step, message, level=logging.INFO):
+        if step == "ACT":
+            self.actions += 1
+        LOG.log(level, f"{self.prefix} #{self.number:<4} {step:<8} {message}")
+
+    def end(self):
+        LOG.info(f"{self.prefix} ===== end of cycle #{self.number}: "
+                 f"{self.actions or 'no'} action(s) =====")
+
+
+def lock_for(namespace, name):
+    # One cycle at a time for each GNodeB: the timer and the events never overlap.
+    with _guard:
+        return _locks.setdefault((namespace, name), threading.Lock())
+
+
+# ------------------------------------------------------------- handlers
 @kopf.on.startup()
-def quiet_logs(**_):
-    # ncclient and paramiko print every NETCONF message: keep the logs readable.
-    for name in ("ncclient", "paramiko"):
-        logging.getLogger(name).setLevel(logging.WARNING)
+def setup_logs(settings, **_):
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(asctime)s %(message)s", "%H:%M:%S"))
+    LOG.addHandler(handler)
+    LOG.setLevel(logging.INFO)
+    LOG.propagate = False
+    # Keep only warnings and errors from the framework and the NETCONF library.
+    for other in ("kopf", "ncclient", "paramiko"):
+        logging.getLogger(other).setLevel(logging.WARNING)
+    # Our messages go to the log only, not to the Kubernetes events.
+    settings.posting.enabled = False
+    LOG.info(f"operator started: watching {PLURAL}.{GROUP} in all namespaces, "
+             f"timer every {TIMER_INTERVAL} s")
+
+
+@kopf.on.event(GROUP, VERSION, PLURAL)
+def watch(event, body, name, namespace, **_):
+    """Log the notifications sent by the API server (the watch)."""
+    key = (namespace, name)
+    kind = event.get("type") or "EXISTING"   # no type: listed when the operator starts
+    generation = body.get("metadata", {}).get("generation")
+    if kind == "DELETED":
+        _generations.pop(key, None)
+        LOG.info(f"[{namespace}/{name}]       WATCH    event DELETED: the GNodeB is gone")
+        return
+    # Changes of status or annotations (written by the operator itself) do not
+    # change the generation: only changes of the spec are shown.
+    if _generations.get(key) == generation:
+        return
+    _generations[key] = generation
+    if body.get("metadata", {}).get("deletionTimestamp"):
+        what = "deletion requested"
+    elif kind == "EXISTING":
+        what = "found when the operator started"
+    else:
+        what = "the spec is new or changed"
+    LOG.info(f"[{namespace}/{name}]       WATCH    event {kind}: generation {generation} ({what})")
 
 
 @kopf.on.create(GROUP, VERSION, PLURAL)
-@kopf.on.update(GROUP, VERSION, PLURAL)
-@kopf.on.resume(GROUP, VERSION, PLURAL)
-@kopf.timer(GROUP, VERSION, PLURAL, interval=20, initial_delay=20)
-def reconcile(spec, name, namespace, body, patch, logger, **_):
-    # Maintenance mode: leave the devices as they are until it is turned off.
-    if spec.get("paused", False):
-        patch.status["phase"] = "Paused"
-        logger.info(f"{name} is paused: nothing is checked or changed")
-        return
+def on_create(**kwargs):
+    reconcile("event: GNodeB created", **kwargs)
 
+
+@kopf.on.update(GROUP, VERSION, PLURAL)
+def on_update(**kwargs):
+    reconcile("event: GNodeB spec changed", **kwargs)
+
+
+@kopf.on.resume(GROUP, VERSION, PLURAL)
+def on_resume(**kwargs):
+    reconcile("event: operator (re)started, GNodeB already exists", **kwargs)
+
+
+@kopf.timer(GROUP, VERSION, PLURAL, interval=TIMER_INTERVAL, initial_delay=TIMER_INTERVAL)
+def on_timer(**kwargs):
+    reconcile(f"timer: periodic check (every {TIMER_INTERVAL} s)", **kwargs)
+
+
+@kopf.on.delete(GROUP, VERSION, PLURAL)
+def on_delete(name, namespace, **_):
+    prefix = f"[{namespace}/{name}]      "
+    LOG.info(f"{prefix} DELETE   the GNodeB is being deleted (deletionTimestamp is set)")
+    LOG.info(f"{prefix} DELETE   the operator removes its finalizer; Kubernetes deletes the "
+             f"objects it owns (ownerReferences)")
+
+
+# ------------------------------------------------------------- reconcile
+def reconcile(trigger, spec, name, namespace, body, patch, **_):
+    with lock_for(namespace, name):
+        cycle = Cycle(namespace, name, trigger)
+        try:
+            phase, configured, report = reconcile_cycle(cycle, spec, name, namespace, body)
+        except Exception as e:
+            cycle.log("ERROR", f"{e} (kopf retries the cycle)", logging.ERROR)
+            cycle.end()
+            raise
+        patch.status["phase"] = phase
+        if configured is not None:
+            patch.status["configured"] = configured
+            patch.status["devices"] = report
+        cycle.log("STATUS", f"phase={phase}" + (f", configured={configured}" if configured else ""))
+        cycle.end()
+
+
+def ensure(cycle, kind, name, read, create, namespace, manifest):
+    """Create the object if it does not exist. Returns the object."""
+    try:
+        return read(name, namespace)
+    except ApiException as e:
+        if e.status != 404:
+            raise
+    cycle.log("OBSERVE", f"{kind} {name}: missing")
+    cycle.log("ACT", f"create {kind} {name}")
+    return create(namespace, manifest)
+
+
+def reconcile_cycle(cycle, spec, name, namespace, body):
+    """One pass of the control loop. Returns (phase, configured, report)."""
     core = k8s.CoreV1Api()
     apps = k8s.AppsV1Api()
+    custom = k8s.CustomObjectsApi()
 
     def owned(manifest):
         # When the GNodeB is deleted, everything it owns is deleted too.
         kopf.adopt(manifest, owner=body)
         return manifest
 
-    yang = owned(yang_configmap(name, namespace))
-    _create_or_replace(core.read_namespaced_config_map, core.create_namespaced_config_map,
-                       core.replace_namespaced_config_map,
-                       yang["metadata"]["name"], namespace, yang)
+    # ---- DESIRED: read the GNodeB
+    if spec.get("paused", False):
+        cycle.log("DESIRED", "paused: true -> maintenance mode")
+        cycle.log("DIFF", "not computed: nothing is observed or changed while paused")
+        return "Paused", None, None
 
     devices = spec.get("devices", [])
+    links = sorted({itf["name"] for dev in devices for itf in dev.get("interfaces", [])})
+    cycle.log("DESIRED", f"{len(devices)} devices ({', '.join(d['name'] for d in devices)}), "
+                         f"links: {', '.join(links)}")
+
+    # Requests that cannot be satisfied: every interface must exist on its device type
     report = {}
-    configured = 0
     for dev in devices:
+        available = known_interfaces(dev["name"])
+        missing = sorted({itf["name"] for itf in dev.get("interfaces", [])} - available)
+        if missing:
+            report[dev["name"]] = (f"Error: interface {', '.join(missing)} does not exist on "
+                                   f"this device (available: {', '.join(sorted(available))})")
+            cycle.log("DIFF", f"{dev['name']}: {report[dev['name']]} -> device skipped",
+                      logging.WARNING)
+    valid = [dev for dev in devices if dev["name"] not in report]
+    links = sorted({itf["name"] for dev in valid for itf in dev.get("interfaces", [])})
+
+    # ---- Links (Multus NetworkAttachmentDefinitions)
+    try:
+        existing = custom.list_namespaced_custom_object(
+            NAD_GROUP, NAD_VERSION, namespace, NAD_PLURAL, label_selector=f"network={name}")
+    except ApiException as e:
+        if e.status != 404:
+            raise
+        cycle.log("OBSERVE", "NetworkAttachmentDefinition is not a known resource type",
+                  logging.ERROR)
+        cycle.log("DIFF", "links cannot be created: is Multus installed?", logging.ERROR)
+        return "Error", f"0/{len(devices)}", {"links": "NetworkAttachmentDefinition not found: "
+                                                       "is Multus installed?"}
+    found = {item["metadata"]["labels"].get("link"): item["metadata"]["name"]
+             for item in existing["items"]}
+    cycle.log("OBSERVE", f"links found: {', '.join(sorted(found)) or 'none'}")
+    for link in links:
+        if link not in found:
+            cycle.log("DIFF", f"link {link}: missing")
+            cycle.log("ACT", f"create NetworkAttachmentDefinition {name}-{link}")
+            custom.create_namespaced_custom_object(NAD_GROUP, NAD_VERSION, namespace,
+                                                   NAD_PLURAL, owned(link_network(name, link, namespace)))
+    for link, nad_name in sorted(found.items()):
+        if link not in links:
+            cycle.log("DIFF", f"link {link}: no longer used by any device")
+            cycle.log("ACT", f"delete NetworkAttachmentDefinition {nad_name}")
+            custom.delete_namespaced_custom_object(NAD_GROUP, NAD_VERSION, namespace,
+                                                   NAD_PLURAL, nad_name)
+
+    ensure(cycle, "ConfigMap", f"{name}-yang-modules", core.read_namespaced_config_map,
+           core.create_namespaced_config_map, namespace, owned(yang_configmap(name, namespace)))
+
+    configured = 0
+    for dev in valid:
         device = dev["name"]
         obj_name = f"{name}-{device}"
+        interfaces = dev.get("interfaces", [])
 
-        # 1. Deploy the device (only if missing: no need to restart it)
-        cm = owned(startup_configmap(name, device, namespace))
-        _create_or_replace(core.read_namespaced_config_map,
-                           core.create_namespaced_config_map,
-                           core.replace_namespaced_config_map,
-                           cm["metadata"]["name"], namespace, cm)
-        try:
-            dep = apps.read_namespaced_deployment(obj_name, namespace)
-        except ApiException as e:
-            if e.status != 404:
-                raise
-            apps.create_namespaced_deployment(namespace, owned(deployment(name, device, namespace)))
-            dep = None
-        try:
-            svc = core.read_namespaced_service(obj_name, namespace)
-        except ApiException as e:
-            if e.status != 404:
-                raise
-            svc = core.create_namespaced_service(namespace, owned(service(name, device, namespace)))
-
-        # 2. Configure it via NETCONF, through its Service (stable address)
-        if dep is None or not (dep.status.ready_replicas or 0):
+        # ---- Kubernetes objects of the device
+        ensure(cycle, "ConfigMap", f"{obj_name}-startup", core.read_namespaced_config_map,
+               core.create_namespaced_config_map, namespace,
+               owned(startup_configmap(name, device, namespace)))
+        networks = networks_annotation(name, interfaces)
+        wanted_dep = owned(deployment(name, device, namespace, networks))
+        dep = ensure(cycle, "Deployment", obj_name, apps.read_namespaced_deployment,
+                     apps.create_namespaced_deployment, namespace, wanted_dep)
+        svc = ensure(cycle, "Service", obj_name, core.read_namespaced_service,
+                     core.create_namespaced_service, namespace,
+                     owned(service(name, device, namespace)))
+        current = (dep.spec.template.metadata.annotations or {}).get(NETWORKS_ANNOTATION)
+        if current != networks:
+            # Multus sets the interfaces only when a pod starts.
+            cycle.log("DIFF", f"{device}: interfaces of the pod differ from the GNodeB")
+            cycle.log("ACT", f"{device}: replace Deployment {obj_name} -> the pod restarts "
+                             f"with the new interfaces")
+            apps.replace_namespaced_deployment(obj_name, namespace, wanted_dep)
             report[device] = "Starting"
             continue
-        try:
-            changes = configure_device(svc.spec.cluster_ip,
-                                       desired_addresses(dev.get("interfaces", [])),
-                                       logger, device)
-            report[device] = "Configured" if not changes else f"Configured ({changes} fixed)"
-            configured += 1
-        except Exception as e:  # device not ready yet, wrong interface name, ...
-            report[device] = f"Error: {e}"[:200]
-            logger.warning(f"{device}: {e}")
+        ready = (dep.status.ready_replicas or 0) if dep.status else 0
+        cycle.log("OBSERVE", f"{device}: Deployment {ready}/{dep.spec.replicas} ready, "
+                             f"Service {svc.spec.cluster_ip}")
+        if not ready:
+            cycle.log("DIFF", f"{device}: pod not ready -> NETCONF in a next cycle")
+            report[device] = "Starting"
+            continue
 
-    patch.status["devices"] = report
-    patch.status["configured"] = f"{configured}/{len(devices)}"
-    patch.status["phase"] = "Ready" if configured == len(devices) else "Progressing"
+        # ---- NETCONF configuration of the device, through its Service
+        wanted = desired_addresses(interfaces)
+        try:
+            with netconf_session(svc.spec.cluster_ip) as conn:
+                current = read_addresses(conn)
+                cycle.log("OBSERVE", f"{device}: NETCONF get-config: " + ", ".join(
+                    f"{itf}={fmt(current.get(itf, set()))}" for itf in sorted(wanted)))
+                changes = {itf: addr for itf, addr in wanted.items()
+                           if current.get(itf) != {addr}}
+                if not changes:
+                    cycle.log("DIFF", f"{device}: no difference")
+                    report[device] = "Configured"
+                else:
+                    for itf, (ip, prefix) in changes.items():
+                        now = current.get(itf, set())
+                        state = f"is {fmt(now)}" if now else "has no IP"
+                        cycle.log("DIFF", f"{device}: {itf} {state}, desired {ip}/{prefix}")
+                    conn.edit_config(target="running", config=config_xml(changes))
+                    cycle.log("ACT", f"{device}: NETCONF edit-config " + ", ".join(
+                        f"{itf}={ip}/{prefix}" for itf, (ip, prefix) in changes.items()))
+                    report[device] = f"Configured ({len(changes)} fixed)"
+            configured += 1
+        except Exception as e:  # device not reachable yet, ...
+            report[device] = f"Error: {e}"[:200]
+            cycle.log("OBSERVE", f"{device}: NETCONF error: {e} -> retry in a next cycle",
+                      logging.WARNING)
+
+    phase = "Ready" if configured == len(devices) else "Progressing"
+    return phase, f"{configured}/{len(devices)}", report
