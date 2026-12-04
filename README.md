@@ -448,6 +448,14 @@ In this module each link is a Linux bridge on the node: the pods attached to the
 ### Lab Steps
 
 #### 1. Install Multus
+
+> **Prerequisite (WSL):** on WSL2 the root filesystem `/` is mounted as *private*, so the Multus init container fails with `path "/opt/cni/bin" is mounted on "/" but it is not a shared mount`. Make it shared before installing Multus:
+> ```bash
+> sudo mount --make-rshared /
+> findmnt -o TARGET,PROPAGATION /   # must show: shared
+> ```
+> The setting is lost after `wsl --shutdown` or a reboot: run the command again before starting the lab.
+
 ```bash
 curl -sL https://raw.githubusercontent.com/k8snetworkplumbingwg/multus-cni/v4.3.1/deployments/multus-daemonset.yml \
   | sed 's#multus-cni:snapshot#multus-cni:v4.3.1#' | kubectl apply -f -
