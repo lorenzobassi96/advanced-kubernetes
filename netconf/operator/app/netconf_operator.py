@@ -386,7 +386,28 @@ def reconcile_cycle(cycle, spec, name, namespace, body):
             cycle.log("DIFF", f"{dev['name']}: {report[dev['name']]} -> device skipped",
                       logging.WARNING)
     valid = [dev for dev in devices if dev["name"] not in report]
-    links = sorted({itf["name"] for dev in valid for itf in dev.get("interfaces", [])})
+    links = {itf["name"] for dev in valid for itf in dev.get("interfaces", [])}
+
+    # A skipped device is not changed, but its pod may still be running with
+    # the interfaces of the last valid spec: keep the links it already uses,
+    # otherwise the pod could not start again (Multus needs them).
+    for dev in devices:
+        if dev["name"] not in report:
+            continue
+        try:
+            dep = apps.read_namespaced_deployment(f"{name}-{dev['name']}", namespace)
+        except ApiException as e:
+            if e.status != 404:
+                raise
+            continue
+        used = json.loads((dep.spec.template.metadata.annotations or {})
+                          .get(NETWORKS_ANNOTATION, "[]"))
+        kept = sorted({n["interface"] for n in used} - links)
+        if kept:
+            cycle.log("OBSERVE", f"{dev['name']} (skipped): its pod still uses "
+                                 f"{', '.join(kept)} -> these links are kept")
+            links |= set(kept)
+    links = sorted(links)
 
     # ---- Links (Multus NetworkAttachmentDefinitions)
     try:

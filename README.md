@@ -630,13 +630,15 @@ Kubernetes recreates the pod, and Multus gives it the same interfaces. But a new
 
 In the logs, find the cycle that repaired the O-DU. What was its `TRIGGER`? Why was there no `WATCH` event for the restart of the pod?
 
+Repeat the deletion, and this time run `kubectl get gnb -n ran` while `network-check` shows `WARN`. What does the `GNodeB` say? Who writes the `CONFIGURED` and `PHASE` columns, and when?
+
 #### 7. Change a component by hand
 Send a wrong address to the O-DU, as somebody in the field could do by mistake. The file [netconf/assignment/wrong-ip.xml](netconf/assignment/wrong-ip.xml) sets `f1-midhaul` to `10.9.9.9`:
 ```bash
 kubectl cp netconf/assignment/. neutralhost/netconf-client:/tmp/assignment
 kubectl exec -n neutralhost netconf-client -- netconf-console2 --port 830 --user admin --password admin --db running --host bologna-o-du.ran.svc.cluster.local --edit-config /tmp/assignment/wrong-ip.xml
 ```
-Run `network-check` a few times and look at the operator logs (find the `DIFF` and `ACT` lines of the O-DU). Who wins, and why? Did the `f1-midhaul` interface of the pod change? Enter the O-DU as in step 5 and check with `ip -4 -br addr`.
+Run `network-check` a few times and look at the operator logs (find the `DIFF` and `ACT` lines of the O-DU). Who wins, and why? Right after the change, does `kubectl get gnb -n ran` show the problem? Did the `f1-midhaul` interface of the pod change? Enter the O-DU as in step 5 and check with `ip -4 -br addr`.
 
 #### 8. Change the gNodeB
 Change an address in `netconf/examples/gnodeb-bologna.yaml`: `fh` of the `o-du` becomes `10.0.0.11/24`. Apply it and watch the pods:
@@ -788,7 +790,12 @@ Open [netconf/assignment/gnodeb-wrong-interface.yaml](netconf/assignment/gnodeb-
 ```bash
 kubectl apply -f netconf/assignment/gnodeb-wrong-interface.yaml
 ```
-Show the state. Is the new address of `fh` applied? Look also at `kubectl get network-attachment-definitions -n ran`. What about the other two components? Then go back to the healthy state:
+Show the state. Is the new address of `fh` applied? Look also at `kubectl get network-attachment-definitions -n ran`: is `bologna-fh` still there? Then restart the O-DU while the error is still in the `GNodeB`:
+```bash
+kubectl delete pod -n ran -l network=bologna,device=o-du
+kubectl get pods -n ran -l network=bologna,device=o-du -w      # Ctrl+C when it is Running
+```
+Does the new pod start, with which interfaces, and does it get its NETCONF configuration? What about the other two components? Then go back to the healthy state:
 ```bash
 kubectl apply -f netconf/examples/gnodeb-bologna.yaml
 ```
