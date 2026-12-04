@@ -399,7 +399,7 @@ Kubernetes knows how to run containers, but it does not know anything about NETC
 
 ![The operator and the objects it creates](netconf-operator.png)
 
-The O-RU and the core network are not part of the gNodeB: the Helm chart of the operator installs a simulated one of each (`ru-simulated` and `core-network`), only to have something to `ping`. They are **static**: the operator never creates, changes or configures them.
+The O-RU and the core network are not part of the gNodeB: the Helm chart of the operator installs a simulated one of each (`ru-simulated` and `core-network`), only to have something to `ping`. They live in the same namespace as the gNodeB (`ran`), but they are **static**: the operator never creates, changes or configures them.
 
 The IP plan used in this module:
 
@@ -487,20 +487,22 @@ ls /opt/cni/bin | grep -xE 'bridge|static'
 curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 | VERIFY_CHECKSUM=false bash
 helm version
 ```
-Then install the operator:
+The chart uses two namespaces: `netconf-operator` for the operator, and `ran` for the RAN (the gNodeBs, `core-network` and `ru-simulated`). Create `ran` first, then install the operator:
 ```bash
+kubectl create namespace ran
 helm install netconf-operator netconf/operator/helm-netconf-operator --set image.tag=2026 -n netconf-operator --create-namespace
-kubectl get pods,network-attachment-definitions -n netconf-operator
+kubectl get pods -n netconf-operator
+kubectl get pods,network-attachment-definitions -n ran
 kubectl get crd gnodebs.unibo.it
 ```
-This also applies the CRD found in `netconf/operator/helm-netconf-operator/crds/`. Wait until the three pods (`netconf-operator`, `core-network`, `ru-simulated`) are `Running`.
+This also applies the CRD found in `netconf/operator/helm-netconf-operator/crds/`. Wait until the three pods (`netconf-operator` in `netconf-operator`, `core-network` and `ru-simulated` in `ran`) are `Running`.
 
 > **Why `--set image.tag=2026`?** The default values of the chart use the image tag `latest`. For this class use the tag `2026`. Any value of `values.yaml` can be overridden this way, without editing the file.
 
 `core-network` and `ru-simulated` already have their Multus interface: look at it.
 ```bash
-kubectl exec -n netconf-operator deploy/core-network -- ip -4 -br addr     # backhaul 10.0.2.100/24
-kubectl exec -n netconf-operator deploy/ru-simulated -- ip -4 -br addr     # fh 10.0.0.100/24
+kubectl exec -n ran deploy/core-network -- ip -4 -br addr     # backhaul 10.0.2.100/24
+kubectl exec -n ran deploy/ru-simulated -- ip -4 -br addr     # fh 10.0.0.100/24
 ```
 
 #### 3. Start a NETCONF client in another namespace
@@ -519,7 +521,6 @@ A short name such as `bologna-o-du` is only searched in the namespace of the pod
 #### 4. Describe the gNodeB in a single resource
 Open [netconf/examples/gnodeb-bologna.yaml](netconf/examples/gnodeb-bologna.yaml): it is the IP plan written as a `GNodeB` named `bologna`. Apply it and watch the operator work:
 ```bash
-kubectl create namespace ran
 kubectl apply -f netconf/examples/gnodeb-bologna.yaml
 kubectl get gnodebs -n ran -w      # Ctrl+C when CONFIGURED is 3/3
 ```
@@ -534,7 +535,7 @@ In the logs, find the `WATCH` event `ADDED` and the first cycle (`TRIGGER event:
 2. deployed the three components (`bologna-o-du`, `bologna-o-cu-cp`, `bologna-o-cu-up`), each with the Multus annotation for its interfaces
 3. connected to each component with NETCONF through its Service, and sent the addresses. The pods were not ready during the first cycle (`pod not ready -> NETCONF in a next cycle`), so this happened in a later cycle, started by the timer: look for `NETCONF edit-config`
 
-It did **not** touch `core-network` and `ru-simulated`: they are not in the `GNodeB`.
+It did **not** touch `core-network` and `ru-simulated`: they are in the same namespace, but not in the `GNodeB`.
 
 Look at the annotation of the O-DU pod, the one Multus reads:
 ```bash
@@ -570,7 +571,7 @@ Why does the last one fail? Look at the IP plan and the figure.
 
 `core-network` and `ru-simulated` run `netshoot` themselves, so you can enter them with `kubectl exec`. From the core network, ping the two central units on the backhaul:
 ```bash
-kubectl exec -n netconf-operator -it deploy/core-network -- bash
+kubectl exec -n ran -it deploy/core-network -- bash
 ping -c 2 10.0.2.1        # O-CU-CP
 ping -c 2 10.0.2.2        # O-CU-UP
 ping -c 2 10.0.1.1        # O-DU: why does it fail?
@@ -609,7 +610,7 @@ Change an address in `netconf/examples/gnodeb-bologna.yaml`: `fh` of the `o-du` 
 ```bash
 kubectl apply -f netconf/examples/gnodeb-bologna.yaml
 kubectl get pods -n ran -w      # Ctrl+C when the new o-du pod is Running
-kubectl exec -n netconf-operator deploy/ru-simulated -- ping -c 2 10.0.0.11
+kubectl exec -n ran deploy/ru-simulated -- ping -c 2 10.0.0.11
 ```
 Multus sets the interfaces only when a pod starts, so the operator **restarts** the O-DU with the new address, then configures it again with NETCONF. In the logs, follow the whole story: `WATCH event MODIFIED`, a cycle with `TRIGGER event: GNodeB spec changed` and `ACT ... replace Deployment`, then a cycle started by the timer with `NETCONF edit-config`.
 
@@ -622,7 +623,7 @@ Restore the original file and apply it again.
 #### 9. Clean up
 ```bash
 kubectl delete gnb bologna -n ran
-kubectl get all,network-attachment-definitions -n ran      # nothing is left
+kubectl get all,network-attachment-definitions -n ran      # only core-network and ru-simulated are left
 helm uninstall netconf-operator -n netconf-operator        # also removes core-network and ru-simulated
 kubectl delete crd gnodebs.unibo.it
 kubectl delete namespace ran neutralhost
@@ -645,6 +646,7 @@ sudo rm -rf /etc/cni/net.d/00-multus.conf /etc/cni/net.d/multus.d
 
 **Troubleshooting tips:**
 - `helm install` fails with `no matches for kind "NetworkAttachmentDefinition"`: install Multus first (step 1), then uninstall and install the chart again.
+- `helm install` fails with `namespaces "ran" not found`: create the namespace `ran` first (step 2), then uninstall and install the chart again.
 - The `GNodeB` is in `Error` with `is Multus installed?`: install Multus (step 1).
 - The pods have no `fh`, `f1-midhaul`... interfaces: Multus was installed after they started. Delete them (`kubectl delete pod -n ran -l network=bologna`), the new ones get the interfaces. If they still have none, read `kubectl describe pod` and the logs of Multus (`kubectl logs -n kube-system -l app=multus`).
 - A ping from `core-network` or `ru-simulated` fails right after a component was recreated with the same address: they still remember the old MAC address (ARP cache, `ip neigh`). Wait about 10 seconds and ping again.
@@ -816,8 +818,8 @@ How many pods are there now? Did anything change for `bologna`?
 
 Both gNodeBs reach the same core network:
 ```bash
-kubectl exec -n netconf-operator deploy/core-network -- ping -c 2 10.0.2.1     # O-CU-CP of bologna
-kubectl exec -n netconf-operator deploy/core-network -- ping -c 2 10.0.2.11    # O-CU-CP of milano
+kubectl exec -n ran deploy/core-network -- ping -c 2 10.0.2.1     # O-CU-CP of bologna
+kubectl exec -n ran deploy/core-network -- ping -c 2 10.0.2.11    # O-CU-CP of milano
 ```
 `10.0.1.2` is the `f1-midhaul` address of **two** O-CU-CPs, one in each gNodeB. Why is there no conflict? (Hint: `kubectl get network-attachment-definitions -n ran -o yaml | grep bridge`.)
 

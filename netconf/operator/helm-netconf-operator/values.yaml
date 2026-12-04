@@ -7,6 +7,8 @@ image:
 # The operator does not configure them: they only answer to ping.
 # They need Multus (NetworkAttachmentDefinition).
 ranEndpoints:
+  # Namespace of the gNodeBs: it must exist before helm install
+  namespace: ran
   image: nicolaka/netshoot:v0.17
   # Core network (5GC): reached by the O-CU-CP and O-CU-UP on the backhaul
   coreNetwork:

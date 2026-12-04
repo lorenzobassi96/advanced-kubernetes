@@ -1,12 +1,14 @@
 # Two static endpoints outside the gNodeB, each with one Multus interface:
 #   core-network  backhaul  (reached by the O-CU-CP and the O-CU-UP)
 #   ru-simulated  fh        (reached by the O-DU)
+# They live in the namespace of the gNodeBs (ranEndpoints.namespace, default ran).
 # The operator attaches the gNodeB components to the same Linux bridges
 # (ran-backhaul, ran-fh), but it never creates or configures these pods.
 apiVersion: k8s.cni.cncf.io/v1
 kind: NetworkAttachmentDefinition
 metadata:
   name: core-network-backhaul
+  namespace: {{ .Values.ranEndpoints.namespace }}
 spec:
   config: '{"cniVersion": "0.3.1", "type": "bridge", "bridge": "{{ .Values.ranEndpoints.coreNetwork.bridge }}", "ipam": {"type": "static"}}'
 ---
@@ -14,6 +16,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: core-network
+  namespace: {{ .Values.ranEndpoints.namespace }}
   labels:
     app: core-network
 spec:
@@ -38,6 +41,7 @@ apiVersion: k8s.cni.cncf.io/v1
 kind: NetworkAttachmentDefinition
 metadata:
   name: ru-simulated-fh
+  namespace: {{ .Values.ranEndpoints.namespace }}
 spec:
   config: '{"cniVersion": "0.3.1", "type": "bridge", "bridge": "{{ .Values.ranEndpoints.ruSimulated.bridge }}", "ipam": {"type": "static"}}'
 ---
@@ -45,6 +49,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: ru-simulated
+  namespace: {{ .Values.ranEndpoints.namespace }}
   labels:
     app: ru-simulated
 spec:
