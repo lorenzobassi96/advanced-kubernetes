@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="850" viewBox="0 0 1300 850" font-family="Helvetica, Arial, sans-serif">
+<rect width="1300" height="850" fill="#ffffff"/>
+<text x="650.0" y="36" font-size="22" fill="#222" text-anchor="middle" font-weight="bold">One NAD, two pods: the F1 midhaul link between O-DU and O-CU-CP</text>
+<rect x="25" y="62" width="370" height="322" rx="10" fill="#fff" stroke="#7a52c7" stroke-width="2" />
+<text x="43" y="90" font-size="16" fill="#7a52c7" text-anchor="start" font-weight="bold">Pod O-DU</text>
+<text x="43" y="109" font-size="12" fill="#555" text-anchor="start">annotation written by the operator</text>
+<text x="43.0" y="140" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">kind: Pod</text>
+<text x="43.0" y="163" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">metadata:</text>
+<text x="58.66" y="186" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">name: bologna-o-du-...</text>
+<text x="58.66" y="209" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">annotations:</text>
+<text x="74.32" y="232" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">k8s.v1.cni.cncf.io/networks: |</text>
+<text x="89.98" y="255" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">[{</text>
+<rect x="100.64" y="262" width="237.07" height="22" rx="4" fill="#efe8fc" stroke="#7a52c7" stroke-width="1.2" />
+<circle cx="375" cy="273" r="11" fill="#7a52c7"/>
+<text x="375" y="278" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">1</text>
+<text x="105.64" y="278" font-size="13" fill="#222" text-anchor="start" font-weight="bold" font-family="DejaVu Sans Mono, monospace">&quot;name&quot;: &quot;bologna-f1-midhaul&quot;,</text>
+<rect x="100.64" y="285" width="213.58" height="22" rx="4" fill="#e4f4e6" stroke="#2e8b3d" stroke-width="1.2" />
+<circle cx="375" cy="296" r="11" fill="#2e8b3d"/>
+<text x="375" y="301" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">2</text>
+<text x="105.64" y="301" font-size="13" fill="#222" text-anchor="start" font-weight="bold" font-family="DejaVu Sans Mono, monospace">&quot;interface&quot;: &quot;f1-midhaul&quot;,</text>
+<rect x="100.64" y="308" width="182.26" height="22" rx="4" fill="#e3ecfc" stroke="#1f5fc4" stroke-width="1.2" />
+<circle cx="375" cy="319" r="11" fill="#1f5fc4"/>
+<text x="375" y="324" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">3</text>
+<text x="105.64" y="324" font-size="13" fill="#222" text-anchor="start" font-weight="bold" font-family="DejaVu Sans Mono, monospace">&quot;ips&quot;: [&quot;10.0.1.1/24&quot;]</text>
+<text x="89.98" y="347" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">}]</text>
+<rect x="905" y="62" width="370" height="322" rx="10" fill="#fff" stroke="#7a52c7" stroke-width="2" />
+<text x="923" y="90" font-size="16" fill="#7a52c7" text-anchor="start" font-weight="bold">Pod O-CU-CP</text>
+<text x="923" y="109" font-size="12" fill="#555" text-anchor="start">annotation written by the operator</text>
+<text x="923.0" y="140" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">kind: Pod</text>
+<text x="923.0" y="163" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">metadata:</text>
+<text x="938.66" y="186" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">name: bologna-o-cu-cp-...</text>
+<text x="938.66" y="209" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">annotations:</text>
+<text x="954.32" y="232" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">k8s.v1.cni.cncf.io/networks: |</text>
+<text x="969.98" y="255" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">[{</text>
+<rect x="980.64" y="262" width="237.07" height="22" rx="4" fill="#efe8fc" stroke="#7a52c7" stroke-width="1.2" />
+<circle cx="1255" cy="273" r="11" fill="#7a52c7"/>
+<text x="1255" y="278" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">1</text>
+<text x="985.64" y="278" font-size="13" fill="#222" text-anchor="start" font-weight="bold" font-family="DejaVu Sans Mono, monospace">&quot;name&quot;: &quot;bologna-f1-midhaul&quot;,</text>
+<rect x="980.64" y="285" width="213.58" height="22" rx="4" fill="#e4f4e6" stroke="#2e8b3d" stroke-width="1.2" />
+<circle cx="1255" cy="296" r="11" fill="#2e8b3d"/>
+<text x="1255" y="301" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">2</text>
+<text x="985.64" y="301" font-size="13" fill="#222" text-anchor="start" font-weight="bold" font-family="DejaVu Sans Mono, monospace">&quot;interface&quot;: &quot;f1-midhaul&quot;,</text>
+<rect x="980.64" y="308" width="182.26" height="22" rx="4" fill="#e3ecfc" stroke="#1f5fc4" stroke-width="1.2" />
+<circle cx="1255" cy="319" r="11" fill="#1f5fc4"/>
+<text x="1255" y="324" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">3</text>
+<text x="985.64" y="324" font-size="13" fill="#222" text-anchor="start" font-weight="bold" font-family="DejaVu Sans Mono, monospace">&quot;ips&quot;: [&quot;10.0.1.2/24&quot;]</text>
+<text x="969.98" y="347" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">}]</text>
+<rect x="465" y="62" width="370" height="322" rx="10" fill="#fff" stroke="#d07a00" stroke-width="2" />
+<text x="483" y="90" font-size="16" fill="#b36b00" text-anchor="start" font-weight="bold">The NAD: the network they share</text>
+<text x="483" y="109" font-size="12" fill="#555" text-anchor="start">created once by the operator</text>
+<text x="483.0" y="140" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">kind: NetworkAttachmentDefinition</text>
+<text x="483.0" y="163" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">metadata:</text>
+<rect x="493.66" y="170" width="197.92000000000002" height="22" rx="4" fill="#efe8fc" stroke="#7a52c7" stroke-width="1.2" />
+<circle cx="815" cy="181" r="11" fill="#7a52c7"/>
+<text x="815" y="186" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">1</text>
+<text x="498.66" y="186" font-size="13" fill="#222" text-anchor="start" font-weight="bold" font-family="DejaVu Sans Mono, monospace">name: bologna-f1-midhaul</text>
+<text x="483.0" y="209" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">spec:</text>
+<text x="498.66" y="232" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">config: |</text>
+<text x="514.32" y="255" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">{</text>
+<text x="529.98" y="278" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">&quot;cniVersion&quot;: &quot;0.3.1&quot;,</text>
+<text x="529.98" y="301" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">&quot;type&quot;: &quot;bridge&quot;,</text>
+<rect x="524.98" y="308" width="213.58" height="22" rx="4" fill="#fff0d6" stroke="#d07a00" stroke-width="1.2" />
+<circle cx="815" cy="319" r="11" fill="#d07a00"/>
+<text x="815" y="324" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">4</text>
+<text x="529.98" y="324" font-size="13" fill="#222" text-anchor="start" font-weight="bold" font-family="DejaVu Sans Mono, monospace">&quot;bridge&quot;: &quot;gnb9dbadfb2ff&quot;,</text>
+<rect x="524.98" y="331" width="213.58" height="22" rx="4" fill="#e3ecfc" stroke="#1f5fc4" stroke-width="1.2" />
+<circle cx="815" cy="342" r="11" fill="#1f5fc4"/>
+<text x="815" y="347" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">3</text>
+<text x="529.98" y="347" font-size="13" fill="#222" text-anchor="start" font-weight="bold" font-family="DejaVu Sans Mono, monospace">&quot;ipam&quot;: {&quot;type&quot;: &quot;static&quot;}</text>
+<text x="514.32" y="370" font-size="13" fill="#222" text-anchor="start" font-family="DejaVu Sans Mono, monospace">}</text>
+<polyline points="395,273 430,273 430,181 455,181" fill="none" stroke="#7a52c7" stroke-width="3"/>
+<polygon points="465,181 453,174 453,188" fill="#7a52c7"/>
+<text x="430" y="294" font-size="12" fill="#7a52c7" text-anchor="middle" font-weight="bold">refers to</text>
+<polyline points="905,273 870,273 870,181 845,181" fill="none" stroke="#7a52c7" stroke-width="3"/>
+<polygon points="835,181 847,174 847,188" fill="#7a52c7"/>
+<text x="870" y="294" font-size="12" fill="#7a52c7" text-anchor="middle" font-weight="bold">refers to</text>
+<polyline points="210,384 210,412" fill="none" stroke="#555" stroke-width="3"/>
+<polygon points="210,424 203,412 217,412" fill="#555"/>
+<polyline points="650,384 650,412" fill="none" stroke="#555" stroke-width="3"/>
+<polygon points="650,424 643,412 657,412" fill="#555"/>
+<polyline points="1090,384 1090,412" fill="none" stroke="#555" stroke-width="3"/>
+<polygon points="1090,424 1083,412 1097,412" fill="#555"/>
+<rect x="25" y="424" width="1250" height="54" rx="10" fill="#f2f2f2" stroke="#555" stroke-width="2" />
+<text x="650.0" y="447" font-size="16" fill="#222" text-anchor="middle" font-weight="bold">Multus reads the annotation and the NAD when each pod starts</text>
+<text x="650.0" y="467" font-size="12.5" fill="#555" text-anchor="middle">and adds the interface to the pod (eth0 is always there, created by the normal cluster network)</text>
+<polyline points="650,478 650,498" fill="none" stroke="#555" stroke-width="3"/>
+<polygon points="650,510 643,498 657,498" fill="#555"/>
+<rect x="25" y="510" width="1250" height="212" rx="12" fill="#faf7ff" stroke="#7a52c7" stroke-width="1.5" stroke-dasharray="7 4"/>
+<text x="43" y="534" font-size="14" fill="#7a52c7" text-anchor="start" font-weight="bold">Result, inside the node</text>
+<rect x="50" y="550" width="420" height="150" rx="10" fill="#fff" stroke="#7a52c7" stroke-width="2" />
+<text x="70" y="578" font-size="16" fill="#222" text-anchor="start" font-weight="bold">Pod bologna-o-du</text>
+<rect x="70" y="610" width="90" height="60" rx="5" fill="#f2f2f2" stroke="#999" stroke-width="1.5" />
+<text x="115" y="637" font-size="14" fill="#555" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans Mono, monospace">eth0</text>
+<text x="115" y="656" font-size="10.5" fill="#555" text-anchor="middle">Services, DNS</text>
+<rect x="275" y="598" width="195" height="84" rx="5" fill="#fff" stroke="#2e8b3d" stroke-width="2" />
+<circle cx="297" cy="622" r="11" fill="#2e8b3d"/>
+<text x="297" y="627" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">2</text>
+<text x="316" y="627" font-size="15" fill="#222" text-anchor="start" font-weight="bold" font-family="DejaVu Sans Mono, monospace">f1-midhaul</text>
+<circle cx="297" cy="658" r="11" fill="#1f5fc4"/>
+<text x="297" y="663" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">3</text>
+<text x="316" y="663" font-size="15" fill="#222" text-anchor="start" font-weight="bold" font-family="DejaVu Sans Mono, monospace">10.0.1.1/24</text>
+<rect x="830" y="550" width="420" height="150" rx="10" fill="#fff" stroke="#7a52c7" stroke-width="2" />
+<text x="1230" y="578" font-size="16" fill="#222" text-anchor="end" font-weight="bold">Pod bologna-o-cu-cp</text>
+<rect x="1140" y="610" width="90" height="60" rx="5" fill="#f2f2f2" stroke="#999" stroke-width="1.5" />
+<text x="1185" y="637" font-size="14" fill="#555" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans Mono, monospace">eth0</text>
+<text x="1185" y="656" font-size="10.5" fill="#555" text-anchor="middle">Services, DNS</text>
+<rect x="830" y="598" width="195" height="84" rx="5" fill="#fff" stroke="#2e8b3d" stroke-width="2" />
+<circle cx="852" cy="622" r="11" fill="#2e8b3d"/>
+<text x="852" y="627" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">2</text>
+<text x="871" y="627" font-size="15" fill="#222" text-anchor="start" font-weight="bold" font-family="DejaVu Sans Mono, monospace">f1-midhaul</text>
+<circle cx="852" cy="658" r="11" fill="#1f5fc4"/>
+<text x="852" y="663" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">3</text>
+<text x="871" y="663" font-size="15" fill="#222" text-anchor="start" font-weight="bold" font-family="DejaVu Sans Mono, monospace">10.0.1.2/24</text>
+<polyline points="470,640 575,640" fill="none" stroke="#d07a00" stroke-width="4"/>
+<polyline points="725,640 830,640" fill="none" stroke="#d07a00" stroke-width="4"/>
+<rect x="575" y="570" width="150" height="130" rx="10" fill="#fff4e0" stroke="#d07a00" stroke-width="2" />
+<circle cx="650" cy="594" r="11" fill="#d07a00"/>
+<text x="650" y="599" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">4</text>
+<text x="650" y="626" font-size="13" fill="#b36b00" text-anchor="middle" font-weight="bold">Linux bridge</text>
+<text x="650" y="648" font-size="14" fill="#222" text-anchor="middle" font-weight="bold" font-family="DejaVu Sans Mono, monospace">gnb9dbadfb2ff</text>
+<text x="650" y="672" font-size="12" fill="#555" text-anchor="middle">like a switch</text>
+<circle cx="60" cy="752" r="11" fill="#7a52c7"/>
+<text x="60" y="757" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">1</text>
+<text x="78" y="757" font-size="13.5" fill="#222" text-anchor="start" font-weight="bold">name: which NAD to use</text>
+<circle cx="370" cy="752" r="11" fill="#2e8b3d"/>
+<text x="370" y="757" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">2</text>
+<text x="388" y="757" font-size="13.5" fill="#222" text-anchor="start" font-weight="bold">interface: its name in the pod</text>
+<circle cx="710" cy="752" r="11" fill="#1f5fc4"/>
+<text x="710" y="757" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">3</text>
+<text x="728" y="757" font-size="13.5" fill="#222" text-anchor="start" font-weight="bold">ips: address of this pod</text>
+<circle cx="1010" cy="752" r="11" fill="#d07a00"/>
+<text x="1010" y="757" font-size="14" fill="#fff" text-anchor="middle" font-weight="bold">4</text>
+<text x="1028" y="757" font-size="13.5" fill="#222" text-anchor="start" font-weight="bold">bridge: where to plug it</text>
+<rect x="25" y="780" width="1250" height="50" rx="10" fill="#eaf5ea" stroke="#3a8a3a" stroke-width="2" />
+<text x="650.0" y="801" font-size="14" fill="#256b25" text-anchor="middle" font-weight="bold">Same NAD, different IP: the NAD describes the network, and every pod that uses it brings its own address.</text>
+<text x="650.0" y="820" font-size="12.5" fill="#256b25" text-anchor="middle">ipam &quot;static&quot; means: use the address written in the pod annotation</text>
+</svg>

@@ -8,13 +8,13 @@ spec:
   devices:
     - name: o-du
       interfaces:
-        - { name: fh,         ipv4: 10.0.0.1/24 }
-        - { name: f1-midhaul, ipv4: 10.0.1.1/24 }
+        - { name: fh,         ipv4: 10.0.1.1/24 }
+        - { name: f1-midhaul, ipv4: 10.0.0.1/24 }
     - name: o-cu-cp
       interfaces:
-        - { name: f1-midhaul, ipv4: 10.0.1.2/24 }
-        - { name: backhaul,   ipv4: 10.0.2.1/24 }
+        - { name: f1-midhaul, ipv4: 10.0.2.2/24 }
+        - { name: backhaul,   ipv4: 10.0.1.1/24 }
     - name: o-cu-up
       interfaces:
-        - { name: f1-midhaul, ipv4: 10.0.1.3/24 }
-        - { name: backhaul,   ipv4: 10.0.2.2/24 }
+        - { name: f1-midhaul, ipv4: 10.0.2.3/24 }
+        - { name: backhaul,   ipv4: 10.0.1.2/24 }

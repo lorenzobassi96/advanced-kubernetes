@@ -1,4 +1,4 @@
-# gnodeb-bologna.yaml with two changes on the o-du: a new address for fh
+# The correct gNodeB bologna with two changes on the o-du: a new address for fh
 # (10.0.0.11 instead of .1) and an interface, backhaul, that the o-du does not have.
 apiVersion: unibo.it/v1
 kind: GNodeB

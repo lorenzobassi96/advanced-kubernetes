@@ -1,0 +1,5 @@
+apiVersion: v2
+name: ran-operator
+description: RAN operator that deploys O-RAN NETCONF devices and configures their interfaces
+type: application
+version: 0.1.0

@@ -23,7 +23,10 @@ spec:
         - name: Phase
           type: string
           jsonPath: .status.phase
-        # TODO (Assignment, step 5): add the Paused column here
+        # Yes: the last cycle found (and repaired) a changed NETCONF configuration
+        - name: Drift
+          type: string
+          jsonPath: .status.drift
         - name: Age
           type: date
           jsonPath: .metadata.creationTimestamp
@@ -35,7 +38,6 @@ spec:
               type: object
               required: ["devices"]
               properties:
-                # TODO (Assignment, step 3): add the "paused" field here
                 devices:
                   type: array
                   items:

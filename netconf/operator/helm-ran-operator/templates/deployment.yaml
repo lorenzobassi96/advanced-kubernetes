@@ -1,20 +1,20 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: netconf-operator
+  name: ran-operator
   labels:
-    app: netconf-operator
+    app: ran-operator
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: netconf-operator
+      app: ran-operator
   template:
     metadata:
       labels:
-        app: netconf-operator
+        app: ran-operator
     spec:
-      serviceAccountName: netconf-operator
+      serviceAccountName: ran-operator
       containers:
         - name: operator
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"

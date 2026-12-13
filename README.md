@@ -6,11 +6,10 @@
 3. [Quick Start](#quick-start-cloning-and-syncing-this-repository)
 4. [Module 1: Istio](#module-1-service-mesh)
 5. [Module 2: Network Automation with an Operator](#module-2-network-automation-with-an-operator-netconf)
-6. [Class Activity: Break the Operator](#class-activity-break-the-operator)
-7. [Assignment: A Second gNodeB and Maintenance Mode](#assignment-a-second-gnodeb-and-maintenance-mode)
-8. [Resources](#resources)
-9. [Contributing](#contributing)
-10. [Appendix A: Kubernetes Distribution (k0s)](#appendix-a-environment-setup)
+6. [Assignment: Break the Operator](#assignment-break-the-operator)
+7. [Resources](#resources)
+8. [Contributing](#contributing)
+9. [Appendix A: Kubernetes Distribution (k0s)](#appendix-a-environment-setup)
 
 ---
 
@@ -26,7 +25,7 @@ This class is designed for users who want to deepen their understanding of Kuber
 ### Learning Outcomes
 By the end of this course, you will be able to:
 - Deploy and manage Istio for traffic management, security, and observability
-- Deploy a Kubernetes operator, extend its CRD and use its custom resources to drive its reconciliation loop
+- Deploy a Kubernetes operator, use its custom resources to drive its reconciliation loop, and explain what it can and cannot repair
 
 ### Course Structure
 The course is divided into modules, each focusing on a key advanced concept:
@@ -139,10 +138,6 @@ Istio is a popular open-source service mesh that provides advanced traffic manag
 	  kubectl get pods -n istio-system -w # Watches the status of pods in the `istio-system` namespace until they are running.
 	  ```
 
-	  **Troubleshooting tips:**
-	  - If pods are stuck in `Pending` or `CrashLoopBackOff`, check logs with `kubectl logs <pod-name> -n istio-system`.
-	  - Network or resource issues may delay startup; ensure your environment meets requirements.
-
   3. **Access Kiali dashboard:**
 	  We will temporarily forward the Kiali service to your local machine. Ideally, this could be handled differently (e.g. Ingress, NodePort, etc.), but given the scope of the exercise and the nature of the tool (debug, not production) this is the easiest approach.
 	  
@@ -186,15 +181,37 @@ This is a revised example out of https://istio.io/latest/docs/setup/install/mult
 	- In the Kiali UI, the application will appear under the "Applications" tab once pods are running.
 
   4. **Generate traffic for observability:**
-	  - Open the Traffic Graph in Kiali and select the *demo* namespace
+	  - Open the Traffic Graph in Kiali and set up the UI as described below
 	  - The Traffic Graph in Kiali will not show much until traffic is generated. Use the provided script to simulate requests:
 	  ```bash
 	  istio/helloworld-traffic.sh
 	  ```
 	  - Kiali UI will now show the ongoing traffic and service interactions.
 
-  **Troubleshooting tips:**
-  - If pods are stuck or not starting, check logs with `kubectl logs <pod-name> -n demo` and describe events with `kubectl describe pod <pod-name> -n demo`.
+  5. **Set up the Kiali UI to see the traffic:**
+	  - In the menu on the left open **Traffic Graph**, then set the menus at the top of the page:
+
+	  | Menu | Value |
+	  |------|-------|
+	  | *Namespace* | `demo` |
+	  | *Traffic* | leave the default |
+	  | Graph type | *Versioned app graph* (shows `v1` and `v2` separately) |
+	  | Time range (top right) | *Last 5m* |
+	  | Refresh interval (top right) | *Every 10s* |
+
+	  - Open the **Display** menu and select:
+
+	  | Section | To check | To leave unchecked |
+	  |---------|----------|--------------------|
+	  | *Show Edge Labels* | *Traffic Distribution*, *Traffic Rate* | *Response Time*, *Throughput* |
+	  | *Show* | *Namespace Boxes*, *Idle Edges*, *Idle Nodes*, *Operation Nodes*, *Service Nodes*, *Traffic Animation* | *Cluster Boxes*, *Rank* |
+	  | *Show Badges* | *Missing Sidecars*, *Virtual Services* | *Security* |
+
+	  ![Kiali Display menu and traffic graph of helloworld](kiali-images/helloworld-display-settings.png)
+
+	  - You should see the `helloworld` Service (triangle) sending requests to the two versions, `v1` and `v2` (squares). The labels on the edges show the requests per second and the percentage of traffic of each version (about 50% each), and the moving dots are the animation of the requests.
+	  - The graph needs some seconds to appear: keep `istio/helloworld-traffic.sh` running while you look at it.
+
   - If Kiali UI does not show the app, verify that traffic is being generated and pods are healthy.
 
 #### Exercise 3: Security
@@ -297,7 +314,7 @@ This is a simplified example taken from https://kiali.io/docs/tutorials/travels/
 	  - Once the pods are running and traffic is generated, open the Kiali dashboard and explore the Traffic Graph and Traces tabs. You should see multiple services interacting, with traces showing request flows across namespaces.
 	  - Select all three `travel-*` namespaces in the *Namespace* menu with *Last 5m* and *Every 10s* refresh to see live traffic. The Traffic Graph should look similar to the following:
 
-	  ![Kiali Traffic Graph for the travels demo](Kiali-graph-screen.png)
+	  ![Kiali Traffic Graph for the travels demo](kiali-images/travels-traffic-graph.png)
 
   4. **Inspect available data:**
 	  - Inspect Traffic/Flags/Hosts/etc data for each HTTP and TCP connection.
@@ -395,9 +412,9 @@ In this module you describe a whole gNodeB in a single custom resource (`GNodeB`
 2. it **deploys** the three components
 3. it **configures** them with NETCONF, and keeps them configured
 
-Kubernetes knows how to run containers, but it does not know anything about NETCONF, O-RAN links or IP plans. The operator brings this knowledge into the cluster.
+Kubernetes knows how to run containers, but it does not know anything about NETCONF, O-RAN links or IP plans. The **RAN operator** brings this knowledge into the cluster.
 
-![The operator and the objects it creates](netconf-operator.png)
+![The RAN operator and the objects it creates](ran-operator.png)
 
 The O-RU and the core network are not part of the gNodeB: the Helm chart of the operator installs a simulated one of each (`ru-simulated` and `core-network`), only to have something to `ping`. They live in the same namespace as the gNodeB (`ran`), but they are **static**: the operator never creates, changes or configures them.
 
@@ -434,26 +451,42 @@ The operator prints every step of the loop, so you can follow it with `kubectl l
 | `DESIRED` | The **desired state**: what the `spec` of the `GNodeB` asks for. |
 | `OBSERVE` | The **actual state**: the Kubernetes objects that exist, and the configuration read from each device with NETCONF `get-config`. |
 | `DIFF` | The **differences** between desired and actual state (`no difference` when everything is fine). |
+| `WARN` | **NETCONF drift**: the configuration of a device was changed on the device itself, not in the `GNodeB`. The operator sends the right one again. |
 | `ACT` | What the operator does to remove the differences: create an object, restart a pod, NETCONF `edit-config`. |
 | `STATUS` | What the operator writes back in the `status` of the `GNodeB`, visible with `kubectl get gnb`. |
 | `DELETE` | The `GNodeB` is being deleted: the operator removes its finalizer and Kubernetes deletes the objects it owns. |
 
 A cycle where nothing is wrong ends with `no action(s)`: the loop keeps checking, but it acts only when something differs. This is the core idea of an operator: you declare *what* you want, and the loop observes, compares and acts until reality matches it.
 
-The operator of this module is written in Python with **Kopf**, a framework that keeps the code short. Most production operators are written in Go, but the idea is the same. Read the code in [netconf/operator/app/netconf_operator.py](netconf/operator/app/netconf_operator.py).
+The result of the last cycle is in the columns of `kubectl get gnb`:
+```
+NAME      CONFIGURED   PHASE   DRIFT   AGE
+bologna   3/3          Ready   No      8d
+```
+- `CONFIGURED`: how many components have the configuration written in the `GNodeB`.
+- `PHASE`: `Ready` when all of them do, `Progressing` while the operator is still working.
+- `DRIFT`: `Yes` if the last cycle found a NETCONF configuration changed by somebody else. The same cycle also repairs it, so the column goes back to `No` at the next one (about 20 seconds later). `Unknown` means that at least one component could not be checked, for example because its pod is starting. A new pod with an empty configuration is not drift: it only waits for its first configuration.
+
+The RAN operator is written in Python with **Kopf**, a framework that keeps the code short. Most production operators are written in Go, but the idea is the same. Read the code in [netconf/operator/app/ran_operator.py](netconf/operator/app/ran_operator.py).
 
 ### What is Multus?
 Every pod normally has a single network interface, `eth0`, used for Services and DNS. **Multus** is a CNI plugin that adds **more interfaces** to a pod. Each extra network is described by a `NetworkAttachmentDefinition` (another CRD), and a pod asks for it with an annotation:
 ```yaml
 metadata:
   annotations:
-    k8s.v1.cni.cncf.io/networks: '[{"name": "bologna-fh", "interface": "fh", "ips": ["10.0.0.1/24"]}]'
+    k8s.v1.cni.cncf.io/networks: '[{"name": "bologna-f1-midhaul", "interface": "f1-midhaul", "ips": ["10.0.1.1/24"]}]'
 ```
+The figure follows one connection, the F1 midhaul between the O-DU and the O-CU-CP. Both pods refer to the **same** `NetworkAttachmentDefinition` (NAD), each with its own address. The same number marks the same piece of information in the pods, in the NAD and in the result:
+
+![How two pods use the same NetworkAttachmentDefinition](multus-nad.png)
+
+The figure shows only this link. In the real annotations there is a second entry: `fh` for the O-DU, `backhaul` for the O-CU-CP. The O-CU-UP is attached to the same NAD too, with `10.0.1.3/24`.
+
 In this module each link is a Linux bridge on the node: the pods attached to the same bridge can talk to each other.
 - `f1-midhaul` is **private** to each gNodeB: the operator creates a new bridge for every `GNodeB`.
 - `fh` and `backhaul` leave the gNodeB: they use two **shared** bridges, `ran-fh` and `ran-backhaul`, the same ones used by `ru-simulated` and `core-network`.
 
-You will not write the `NetworkAttachmentDefinition`s of the gNodeB: the operator creates them from the `GNodeB`. The two of `ru-simulated` and `core-network` come with the Helm chart ([templates/ran-endpoints.yaml](netconf/operator/helm-netconf-operator/templates/ran-endpoints.yaml)).
+You will not write the `NetworkAttachmentDefinition`s of the gNodeB: the operator creates them from the `GNodeB`. The two of `ru-simulated` and `core-network` come with the Helm chart ([templates/ran-endpoints.yaml](netconf/operator/helm-ran-operator/templates/ran-endpoints.yaml)).
 
 ### Lab Steps
 
@@ -487,15 +520,15 @@ ls /opt/cni/bin | grep -xE 'bridge|static'
 curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 | VERIFY_CHECKSUM=false bash
 helm version
 ```
-The chart uses two namespaces: `netconf-operator` for the operator, and `ran` for the RAN (the gNodeBs, `core-network` and `ru-simulated`). Create `ran` first, then install the operator:
+The chart uses two namespaces: `ran-operator` for the operator, and `ran` for the RAN (the gNodeBs, `core-network` and `ru-simulated`). Create `ran` first, then install the operator:
 ```bash
 kubectl create namespace ran
-helm install netconf-operator netconf/operator/helm-netconf-operator --set image.tag=2026 -n netconf-operator --create-namespace
-kubectl get pods -n netconf-operator
+helm install ran-operator netconf/operator/helm-ran-operator --set image.tag=2026 -n ran-operator --create-namespace
+kubectl get pods -n ran-operator
 kubectl get pods,network-attachment-definitions -n ran
 kubectl get crd gnodebs.unibo.it
 ```
-This also applies the CRD found in `netconf/operator/helm-netconf-operator/crds/`. Wait until the three pods (`netconf-operator` in `netconf-operator`, `core-network` and `ru-simulated` in `ran`) are `Running`.
+This also applies the CRD found in `netconf/operator/helm-ran-operator/crds/`. Wait until the three pods (`ran-operator` in `ran-operator`, `core-network` and `ru-simulated` in `ran`) are `Running`.
 
 > **Why `--set image.tag=2026`?** The default values of the chart use the image tag `latest`. For this class use the tag `2026`. Any value of `values.yaml` can be overridden this way, without editing the file.
 
@@ -519,7 +552,11 @@ The components will live in another namespace (`ran`), so the client reaches the
 A short name such as `bologna-o-du` is only searched in the namespace of the pod that asks for it (look at the `search` line of `kubectl exec -n neutralhost netconf-client -- cat /etc/resolv.conf`).
 
 #### 4. Describe the gNodeB in a single resource
-Open [netconf/examples/gnodeb-bologna.yaml](netconf/examples/gnodeb-bologna.yaml): it is the IP plan written as a `GNodeB` named `bologna`. Apply it and watch the operator work:
+Open [netconf/examples/gnodeb-bologna.yaml](netconf/examples/gnodeb-bologna.yaml): it describes a `GNodeB` named `bologna`.
+
+> **The addresses in this file are wrong on purpose.** The structure is correct, but several IP addresses do not follow the IP plan above. Do not fix them yet: apply the file as it is, find the mistakes with `network-check`, then correct them (see *Fix the addresses* below).
+
+Apply it and watch the operator work:
 ```bash
 kubectl apply -f netconf/examples/gnodeb-bologna.yaml
 kubectl get gnodebs -n ran -w      # Ctrl+C when CONFIGURED is 3/3
@@ -528,7 +565,7 @@ kubectl get gnodebs -n ran -w      # Ctrl+C when CONFIGURED is 3/3
 ```bash
 kubectl get network-attachment-definitions,deployment,service,configmap,pods -n ran
 kubectl get gnb bologna -n ran -o jsonpath='{.status.devices}'; echo
-kubectl logs -n netconf-operator deploy/netconf-operator
+kubectl logs -n ran-operator deploy/ran-operator
 ```
 In the logs, find the `WATCH` event `ADDED` and the first cycle (`TRIGGER event: GNodeB created`): all the `OBSERVE ... missing` lines are followed by an `ACT create ...` line. The operator:
 1. created one `NetworkAttachmentDefinition` per link (`bologna-fh`, `bologna-f1-midhaul`, `bologna-backhaul`)
@@ -548,6 +585,20 @@ kubectl exec -n neutralhost netconf-client -- netconf-console2 --port 830 --user
 kubectl exec -n neutralhost netconf-client -- network-check --namespace ran --prefix bologna-
 ```
 `network-check` reads the configuration of the three components through NETCONF and checks that both ends of every link are in the same network. The fronthaul has only one NETCONF end (the O-RU is not a NETCONF device), so only its address is checked. For each link it prints `OK`, `WARN` (for example an interface without IP) or `ERROR` (for example two ends in different networks). Add `--interval 10` to repeat the check every 10 seconds (Ctrl+C to stop). (`command terminated with exit code 1` only means that it found a link that is not `OK`.)
+
+##### Fix the addresses
+With the file as it is, `kubectl get gnb -n ran` says `3/3 Ready`, but `network-check` reports `ERROR` and `WARN` links. Why do they disagree?
+
+Now it is your turn:
+1. Compare the `Interfaces` section of `network-check` with the [IP plan](#module-2-network-automation-with-an-operator-netconf) and the figure, and write down every wrong address.
+2. Correct them in `netconf/examples/gnodeb-bologna.yaml`. Change only the file: do not use `netconf-console2` (in step 7 you will see why).
+3. Apply the file again and watch what the operator does:
+```bash
+kubectl apply -f netconf/examples/gnodeb-bologna.yaml
+kubectl get pods -n ran -w      # Ctrl+C when the three new pods are Running
+kubectl exec -n neutralhost netconf-client -- network-check --namespace ran --prefix bologna-
+```
+The operator needs about half a minute to configure the new pods. Continue only when **all the links are `OK`**: the next steps start from this correct file.
 
 #### 5. Enter the components and ping
 The image of the components contains only the NETCONF server: no shell, no `ip`, no `ping`. To enter a component, attach a **debug container** to its pod with `kubectl debug`. It uses the image `nicolaka/netshoot` (full of network tools) and shares the network of the pod, so it sees the same interfaces. The pod name changes every time the pod is recreated, so select it by **label** (`-l`):
@@ -620,7 +671,7 @@ kubectl exec -n neutralhost netconf-client -- network-check --namespace ran --pr
 ```
 In a third terminal, follow the operator logs (Ctrl+C to stop):
 ```bash
-kubectl logs -n netconf-operator deploy/netconf-operator -f
+kubectl logs -n ran-operator deploy/ran-operator -f
 ```
 Then delete the pod of the O-DU:
 ```bash
@@ -630,56 +681,135 @@ Kubernetes recreates the pod, and Multus gives it the same interfaces. But a new
 
 In the logs, find the cycle that repaired the O-DU. What was its `TRIGGER`? Why was there no `WATCH` event for the restart of the pod?
 
-Repeat the deletion, and this time run `kubectl get gnb -n ran` while `network-check` shows `WARN`. What does the `GNodeB` say? Who writes the `CONFIGURED` and `PHASE` columns, and when?
+Repeat the deletion, and this time run `kubectl get gnb -n ran` while `network-check` shows `WARN`. What does the `GNodeB` say? Who writes the `CONFIGURED`, `PHASE` and `DRIFT` columns, and when?
 
-#### 7. Change a component by hand
-Send a wrong address to the O-DU, as somebody in the field could do by mistake. The file [netconf/assignment/wrong-ip.xml](netconf/assignment/wrong-ip.xml) sets `f1-midhaul` to `10.9.9.9`:
+#### 7. Change the NETCONF configuration by hand
+Send a wrong address to the O-DU, as somebody in the field could do by mistake. The file [netconf/assignment/wrong-ip.xml](netconf/assignment/wrong-ip.xml) sets `f1-midhaul` to `10.9.9.9`. In a second terminal, keep the `GNodeB` under observation:
+```bash
+kubectl get gnb -n ran -w
+```
+Then send the address:
 ```bash
 kubectl cp netconf/assignment/. neutralhost/netconf-client:/tmp/assignment
 kubectl exec -n neutralhost netconf-client -- netconf-console2 --port 830 --user admin --password admin --db running --host bologna-o-du.ran.svc.cluster.local --edit-config /tmp/assignment/wrong-ip.xml
 ```
-Run `network-check` a few times and look at the operator logs (find the `DIFF` and `ACT` lines of the O-DU). Who wins, and why? Right after the change, does `kubectl get gnb -n ran` show the problem? Did the `f1-midhaul` interface of the pod change? Enter the O-DU as in step 5 and check with `ip -4 -br addr`.
-
-#### 8. Change the gNodeB
-Change an address in `netconf/examples/gnodeb-bologna.yaml`: `fh` of the `o-du` becomes `10.0.0.11/24`. Apply it and watch the pods:
+Run `network-check` a few times and wait until `DRIFT` becomes `Yes` and then `No` again. In the operator logs, find the `WARN ... NETCONF DRIFT detected` line and the `ACT` after it:
 ```bash
-kubectl apply -f netconf/examples/gnodeb-bologna.yaml
-kubectl get pods -n ran -w      # Ctrl+C when the new o-du pod is Running
-kubectl exec -n ran deploy/ru-simulated -- ping -c 2 10.0.0.11
+kubectl logs -n ran-operator deploy/ran-operator | grep -A1 WARN
 ```
-Multus sets the interfaces only when a pod starts, so the operator **restarts** the O-DU with the new address, then configures it again with NETCONF. In the logs, follow the whole story: `WATCH event MODIFIED`, a cycle with `TRIGGER event: GNodeB spec changed` and `ACT ... replace Deployment`, then a cycle started by the timer with `NETCONF edit-config`.
+Who wins, and why? Why does `DRIFT` not become `Yes` immediately? Was the pod restarted (look at its `AGE` with `kubectl get pods -n ran`)? Did the `f1-midhaul` interface of the pod change? Enter the O-DU as in step 5 and check with `ip -4 -br addr`.
 
-Then try two mistakes and read what happens:
+#### 8. Change the IP address in the Deployment by hand
+Now change an address in the other place where it is written: the Multus annotation in the **Deployment** of the O-DU. In a second terminal, watch the pods:
+```bash
+kubectl get pods -n ran -l device=o-du -w
+```
+Open the Deployment in an editor (`nano`: save with Ctrl+O and Enter, close with Ctrl+X):
+```bash
+kubectl edit deploy -n ran bologna-o-du
+```
+Find the annotation `k8s.v1.cni.cncf.io/networks`, change the address of `fh` from `10.0.0.1/24` to `10.0.0.50/24`, save and close. Run this command several times during the next minute:
+```bash
+kubectl get pods -n ran -l device=o-du -o custom-columns='NAME:.metadata.name,NETWORKS:.metadata.annotations.k8s\.v1\.cni\.cncf\.io/networks'
+```
+Write down what happens:
+- How many times is the pod recreated? Who does it each time, Kubernetes or the operator?
+- Which address does `fh` have at the end? In the operator logs, find the `DIFF` line with `the Deployment asks Multus for` and the `ACT` after it.
+- Does `DRIFT` become `Yes`? Why?
+
+(If the operator checks right after your change, the pod with `10.0.0.50` may never appear: repeat the change.)
+
+**Explain the difference.** In step 7 and in step 8 you changed an IP address of the same component, and both times the operator put the right one back. Fill in this table, then explain in your own words why the pod is restarted in one case and not in the other:
+
+| | Step 7: NETCONF configuration | Step 8: address in the Deployment |
+|---|---|---|
+| Where is the address written? | | |
+| Who reads it, and when? | | |
+| Is the pod restarted? | | |
+| How does the operator repair it? | | |
+| Is it shown in `DRIFT`? | | |
+
+Hint: Multus sets the interfaces only when a pod starts (see the figure in [What is Multus?](#what-is-multus)).
+
+Then try two mistakes in `netconf/examples/gnodeb-bologna.yaml`, one at a time, and read what happens when you apply the file:
 - an interface that does not exist on that component (for example `backhaul` on the `o-du`): look at `kubectl get gnb -n ran` and at `.status.devices`. Is the pod restarted?
 - an address without prefix length (for example `10.0.0.1`): who rejects it, the operator or Kubernetes?
 
-Restore the original file and apply it again.
+Put the correct values back and apply the file again.
 
 #### 9. Clean up
+> The [assignment](#assignment-break-the-operator) at the end of this page uses the same gNodeB: do it **before** the clean-up.
+
 ```bash
 kubectl delete gnb bologna -n ran
 kubectl get all,network-attachment-definitions -n ran      # only core-network and ru-simulated are left
-helm uninstall netconf-operator -n netconf-operator        # also removes core-network and ru-simulated
+helm uninstall ran-operator -n ran-operator        # also removes core-network and ru-simulated
 kubectl delete crd gnodebs.unibo.it
 kubectl delete namespace ran neutralhost
 ```
-Keep Multus installed if you continue with the activity and the assignment. To remove it:
+Keep Multus installed if you want to repeat the lab. To remove it:
 ```bash
 curl -sL https://raw.githubusercontent.com/k8snetworkplumbingwg/multus-cni/v4.3.1/deployments/multus-daemonset.yml | kubectl delete -f -
 sudo rm -rf /etc/cni/net.d/00-multus.conf /etc/cni/net.d/multus.d
 ```
 
-### Questions for your report
-- To get a working gNodeB, what did you write? What did the operator create? How would you deploy, connect and configure 10 gNodeBs by hand?
-- What happens to the configuration when a component restarts? Why does Kubernetes alone not solve the problem?
-- Why does changing an address restart the pod, while a wrong address sent by hand does not?
-- Why does `bologna-o-du` not work as a name from `neutralhost`, while the FQDN does? Why do the client and the operator talk to the components through a Service, and not through the IP of the pod?
-- Which errors are caught by the CRD schema, which by the operator, and which by the component?
-- `eth0` and the Multus interfaces: what is each one used for?
-- Why is `f1-midhaul` a private bridge of each gNodeB, while `fh` and `backhaul` are shared? Why does the operator not manage `core-network` and `ru-simulated`?
-- In the operator logs, which cycles are started by an event and which by the timer? Which changes can be seen only by the timer, and why?
+### Questions about the lab
+Answer every question in two or three sentences, and write its number in your report (for example *3b*). Under each question, *Where to look* tells you where to find what you need.
+
+1. **What the operator does for you**
+   - **1a.** In step 4 you wrote one `GNodeB`. List the types of Kubernetes objects that the operator created from it, and how many of each.
+   - **1b.** Which work would you have to do by hand, without the operator, to get the same result?
+
+   *Where to look:* the operator logs of [step 4](#4-describe-the-gnodeb-in-a-single-resource) (the `ACT create ...` lines) and [`reconcile_cycle`](netconf/operator/app/ran_operator.py#L379) in the code, where every object is created.
+
+2. **Wrong addresses**
+   - **2a.** Write a table with every wrong address of the first `gnodeb-bologna.yaml` and the correct one.
+   - **2b.** With the wrong addresses the `GNodeB` was already `Ready`. What does `Ready` check, and what does it not check?
+
+   *Where to look:* the [IP plan](#module-2-network-automation-with-an-operator-netconf), the output of `network-check`, the expected networks in [`LINKS` of `network_check.py`](netconf/client/network_check.py#L34-L40), and [what the operator compares](netconf/operator/app/ran_operator.py#L511).
+
+3. **Restart of a component (step 6)**
+   - **3a.** When the O-DU pod is recreated, what happens to its NETCONF configuration?
+   - **3b.** Who puts the configuration back, and where does it read the correct addresses?
+   - **3c.** Why is Kubernetes, without the operator, not enough?
+
+   *Where to look:* [step 6](#6-restart-a-component), the startup configuration [o-du.xml](netconf/operator/app/files/startup/o-du.xml), [the timer](netconf/operator/app/ran_operator.py#L326) and [the NETCONF part of the loop](netconf/operator/app/ran_operator.py#L511).
+
+4. **Two ways to change an address (steps 7 and 8)**
+   - **4a.** Copy here the table that you filled in at step 8.
+   - **4b.** Why is the pod restarted when you change the address in the Deployment, but not when you change it with NETCONF?
+
+   *Where to look:* [What is Multus?](#what-is-multus), [`networks_annotation`](netconf/operator/app/ran_operator.py#L100), [the check on the Deployment](netconf/operator/app/ran_operator.py#L491) and [the NETCONF `edit-config`](netconf/operator/app/ran_operator.py#L539).
+
+5. **Who finds the mistake? (steps 4 and 8)**
+
+   For each mistake in the `GNodeB`, say who finds it: Kubernetes (with the CRD schema), the operator, or nobody. How did you see it?
+   - **5a.** An address without prefix length, such as `10.0.0.1`.
+   - **5b.** A `backhaul` interface on the O-DU.
+   - **5c.** An address with the correct format that does not follow the IP plan.
+
+   *Where to look:* the `pattern` of `ipv4` in [the CRD](netconf/operator/helm-ran-operator/crds/gnodeb-crd.yaml#L62), [the check of the interfaces](netconf/operator/app/ran_operator.py#L406) in the operator, and [`check_link`](netconf/client/network_check.py#L109) in `network-check`.
+
+6. **Interfaces of a pod (step 5)**
+   - **6a.** What is `eth0` used for in the O-DU?
+   - **6b.** What are `fh` and `f1-midhaul` used for in the O-DU?
+
+   *Where to look:* the output of `ip -4 -br addr` in [step 5](#5-enter-the-components-and-ping), [the Service of a component](netconf/operator/app/ran_operator.py#L157), [the NETCONF connection](netconf/operator/app/ran_operator.py#L206) and the figure of the interfaces.
+
+7. **Private and shared links**
+   - **7a.** Two gNodeBs can use the same `f1-midhaul` addresses, but not the same `fh` or `backhaul` addresses. Why?
+   - **7b.** Why does the operator not create `core-network` and `ru-simulated`?
+
+   *Where to look:* [`SHARED_BRIDGES`](netconf/operator/app/ran_operator.py#L43), [`link_network`](netconf/operator/app/ran_operator.py#L79) and the [templates of the Helm chart](netconf/operator/helm-ran-operator/templates/ran-endpoints.yaml).
+
+8. **Events and timer**
+   - **8a.** Which changes start a cycle of the operator immediately, with an *event*?
+   - **8b.** Give two examples of changes that the operator finds only with the *timer*, and explain why it receives no event for them.
+
+   *Where to look:* the `TRIGGER` lines of the operator logs and the [handlers](netconf/operator/app/ran_operator.py#L310) of the code: see what each `@kopf.on...` and `@kopf.timer` watches.
 
 **Troubleshooting tips:**
+- `kubectl get gnb` has no `DRIFT` column: the cluster still has an old CRD, because Helm installs the CRD only the first time. Apply it yourself: `kubectl apply -f netconf/operator/helm-ran-operator/crds/gnodeb-crd.yaml`.
 - `helm install` fails with `no matches for kind "NetworkAttachmentDefinition"`: install Multus first (step 1), then uninstall and install the chart again.
 - `helm install` fails with `namespaces "ran" not found`: create the namespace `ran` first (step 2), then uninstall and install the chart again.
 - The `GNodeB` is in `Error` with `is Multus installed?`: install Multus (step 1).
@@ -688,22 +818,21 @@ sudo rm -rf /etc/cni/net.d/00-multus.conf /etc/cni/net.d/multus.d
 - `kubectl debug` stays at `If you don't see a command prompt, try pressing enter.`: press Enter. If it says that the pod is not found, check the labels with `kubectl get pods -n ran --show-labels`.
 - `netconf-client` is not `Running`: check the events with `kubectl describe pod netconf-client -n neutralhost` (for example `ErrImagePull` if the image cannot be downloaded).
 - `network-check` reports a name resolution error: check that the Service exists (`kubectl get svc -n ran`) and the `--prefix`.
-- The `GNodeB` stays `Progressing`: read `.status.devices` and the `DIFF` lines in the operator logs (`kubectl logs -n netconf-operator deploy/netconf-operator`).
+- The `GNodeB` stays `Progressing`: read `.status.devices` and the `DIFF` lines in the operator logs (`kubectl logs -n ran-operator deploy/ran-operator`).
 
 ---
 
-## Class Activity: Break the Operator
+## Assignment: Break the Operator
 
-In this activity you do not write code: you break things on purpose, and find out what the operator of Module 2 repairs, what it does not repair, and why.
+In this assignment you do not write code: you break things on purpose, and find out what the operator of Module 2 repairs, what it does not repair, and why.
 
 For each test:
-1. **Before** running it, write in the table what you expect to happen (*Prediction*).
+1. **Before** running it, write in the table below what you expect to happen (*Prediction*).
 2. Run the commands and observe the result.
 3. Write what really happened (*What happens*) and explain it (*Why*). A wrong prediction is not a mistake: explain what you had not considered.
 
 ### Your table
-
-Copy this table into your report and fill it in:
+Copy this table into your report and fill in one row for each test:
 
 | # | Test | Prediction | What happens | Why |
 |---|------|------------|--------------|-----|
@@ -717,63 +846,98 @@ Copy this table into your report and fill it in:
 
 ### Preparation
 
-You need the operator, the `GNodeB` `bologna` and the `netconf-client` pod of Module 2. If you already did the clean-up, repeat steps 1 to 4 of Module 2. All commands are run **on your machine**, from the root of the repository.
+You need the operator, the `GNodeB` `bologna` with the **correct** addresses and the `netconf-client` pod of Module 2. If you already did the clean-up, repeat steps 1 to 4 of Module 2. All commands are run **on your machine**, from the root of the repository.
 
-Copy the file with the wrong address into the client:
+Copy the file with the wrong address into the client (only once):
 ```bash
 kubectl cp netconf/assignment/. neutralhost/netconf-client:/tmp/assignment
 ```
 
-These commands are used in many tests.
+Open two more terminals and leave them open during all the tests:
+```bash
+watch kubectl get gnb,deployment,pods -n ran                  # terminal 2: the state in Kubernetes
+```
+```bash
+kubectl logs -n ran-operator deploy/ran-operator -f           # terminal 3: the operator logs
+```
+The logs stop when the operator pod is deleted or stopped (Tests 1, 2 and 7): run the command again when the operator is back. Use the logs in the *Why* column.
 
-**Show the state** of the `GNodeB`, and what the devices really have:
+**Before every test**, check that everything is healthy: the `GNodeB` is `3/3 Ready` and all the links are `OK`.
 ```bash
 kubectl get gnb bologna -n ran
-kubectl get gnb bologna -n ran -o jsonpath='{.status.devices}'; echo
 kubectl exec -n neutralhost netconf-client -- network-check --namespace ran --prefix bologna-
 ```
-(`command terminated with exit code 1` only means that `network-check` found a link that is not `OK`.)
+If it is not, apply your corrected file again (`kubectl apply -f netconf/examples/gnodeb-bologna.yaml`) and wait one minute.
 
-**Change an IP address by hand** (`f1-midhaul` of the O-DU becomes `10.9.9.9`):
-```bash
-kubectl exec -n neutralhost netconf-client -- netconf-console2 --port 830 --user admin --password admin --db running --host bologna-o-du.ran.svc.cluster.local --edit-config /tmp/assignment/wrong-ip.xml
-```
-**Stop and start the operator:**
-```bash
-kubectl scale deployment netconf-operator -n netconf-operator --replicas=0    # stop
-kubectl scale deployment netconf-operator -n netconf-operator --replicas=1    # start
-```
-
-Keep the operator logs open in a second terminal during the tests: `kubectl logs -n netconf-operator deploy/netconf-operator -f`. Use them in the *Why* column.
-
-> Start every test from a healthy state: the `GNodeB` is `Ready` with `3/3`, and `network-check` shows only `OK`. After each action wait **at least one minute** before you write the result, and show the state more than once.
+> After each action wait **at least one minute** before you write the result, and repeat the commands that show the state more than once. `command terminated with exit code 1` only means that `network-check` found a link that is not `OK`.
 
 ### The tests
 
 #### Test 1: delete the operator pod
+Delete the pod of the operator:
 ```bash
-kubectl delete pod -n netconf-operator -l app=netconf-operator
-kubectl get pods -n netconf-operator
+kubectl delete pod -n ran-operator -l app=ran-operator
+kubectl get pods -n ran-operator
 ```
-Change the IP address by hand, then show the state.
+Change an address by hand (`f1-midhaul` of the O-DU becomes `10.9.9.9`):
+```bash
+kubectl exec -n neutralhost netconf-client -- netconf-console2 --port 830 --user admin --password admin --db running --host bologna-o-du.ran.svc.cluster.local --edit-config /tmp/assignment/wrong-ip.xml
+```
+Show the state, now and after one minute:
+```bash
+kubectl get gnb bologna -n ran
+kubectl exec -n neutralhost netconf-client -- network-check --namespace ran --prefix bologna-
+```
 
 #### Test 2: stop the operator
-Stop the operator and wait until its pod is gone (`kubectl get pods -n netconf-operator`). Change the IP address by hand, then show the state: compare what the `GNodeB` says with what `network-check` says. Finally start the operator and show the state again.
+Stop the operator and wait until its pod is gone:
+```bash
+kubectl scale deployment ran-operator -n ran-operator --replicas=0
+kubectl wait --for=delete pod -l app=ran-operator -n ran-operator --timeout=60s
+```
+Change the same address by hand:
+```bash
+kubectl exec -n neutralhost netconf-client -- netconf-console2 --port 830 --user admin --password admin --db running --host bologna-o-du.ran.svc.cluster.local --edit-config /tmp/assignment/wrong-ip.xml
+```
+Wait one minute, then compare what the `GNodeB` says with what the devices really have:
+```bash
+kubectl get gnb bologna -n ran
+kubectl exec -n neutralhost netconf-client -- network-check --namespace ran --prefix bologna-
+```
+Start the operator and show the state again, several times in the first minute:
+```bash
+kubectl scale deployment ran-operator -n ran-operator --replicas=1
+kubectl rollout status deployment ran-operator -n ran-operator
+kubectl get gnb bologna -n ran
+kubectl exec -n neutralhost netconf-client -- network-check --namespace ran --prefix bologna-
+```
 
 #### Test 3: delete a Service
+Write down the `CLUSTER-IP`, then delete the Service of the O-DU:
 ```bash
 kubectl get service bologna-o-du -n ran
 kubectl delete service bologna-o-du -n ran
+```
+Repeat this command for a minute, and compare the `CLUSTER-IP` with the first one:
+```bash
 kubectl get service bologna-o-du -n ran
 ```
-Repeat the last command for a minute, and compare the `CLUSTER-IP` with the first one. Does the FQDN still work?
+Does the FQDN still work? `network-check` uses it:
+```bash
+kubectl exec -n neutralhost netconf-client -- network-check --namespace ran --prefix bologna-
+```
 
 #### Test 4: scale a component to zero
 ```bash
 kubectl scale deployment bologna-o-cu-cp -n ran --replicas=0
-kubectl get deployment -n ran
 ```
-Show the state. When you have written the result, go back to the healthy state:
+Wait one minute, then show the state:
+```bash
+kubectl get gnb,deployment -n ran
+kubectl get gnb bologna -n ran -o jsonpath='{.status.devices}'; echo
+kubectl exec -n neutralhost netconf-client -- network-check --namespace ran --prefix bologna-
+```
+When you have written the result, go back to the healthy state:
 ```bash
 kubectl scale deployment bologna-o-cu-cp -n ran --replicas=1
 ```
@@ -781,172 +945,100 @@ kubectl scale deployment bologna-o-cu-cp -n ran --replicas=1
 #### Test 5: delete a Deployment
 ```bash
 kubectl delete deployment bologna-o-cu-cp -n ran
-kubectl get deployment -n ran
 ```
-Show the state, and compare the result with Test 4.
+Show the state, now and after one minute, and compare the result with Test 4:
+```bash
+kubectl get gnb,deployment -n ran
+kubectl exec -n neutralhost netconf-client -- network-check --namespace ran --prefix bologna-
+```
 
 #### Test 6: an interface that does not exist
 Open [netconf/assignment/gnodeb-wrong-interface.yaml](netconf/assignment/gnodeb-wrong-interface.yaml): `fh` of the O-DU has a new, valid address, and the O-DU also has a `backhaul` interface, which does not exist on an O-DU.
 ```bash
 kubectl apply -f netconf/assignment/gnodeb-wrong-interface.yaml
 ```
-Show the state. Is the new address of `fh` applied? Look also at `kubectl get network-attachment-definitions -n ran`: is `bologna-fh` still there? Then restart the O-DU while the error is still in the `GNodeB`:
+Show the state. Is the new address of `fh` applied? Is the link `bologna-fh` still there?
+```bash
+kubectl get gnb bologna -n ran
+kubectl get gnb bologna -n ran -o jsonpath='{.status.devices}'; echo
+kubectl get network-attachment-definitions -n ran
+kubectl exec -n neutralhost netconf-client -- network-check --namespace ran --prefix bologna-
+```
+Restart the O-DU while the error is still in the `GNodeB`:
 ```bash
 kubectl delete pod -n ran -l network=bologna,device=o-du
 kubectl get pods -n ran -l network=bologna,device=o-du -w      # Ctrl+C when it is Running
 ```
-Does the new pod start, with which interfaces, and does it get its NETCONF configuration? What about the other two components? Then go back to the healthy state:
+Does the new pod start, and with which interfaces? Does it get its NETCONF configuration? What about the other two components?
+```bash
+kubectl get pod -n ran -l network=bologna,device=o-du -o jsonpath='{.items[0].metadata.annotations.k8s\.v1\.cni\.cncf\.io/networks}'; echo
+kubectl exec -n neutralhost netconf-client -- network-check --namespace ran --prefix bologna-
+```
+Go back to the healthy state with your corrected file:
 ```bash
 kubectl apply -f netconf/examples/gnodeb-bologna.yaml
 ```
 
 #### Test 7: delete the GNodeB while the operator is stopped
-Stop the operator and wait until its pod is gone. Then:
+Stop the operator and wait until its pod is gone, then delete the `GNodeB`:
 ```bash
-kubectl delete gnb bologna -n ran
+kubectl scale deployment ran-operator -n ran-operator --replicas=0
+kubectl wait --for=delete pod -l app=ran-operator -n ran-operator --timeout=60s
+kubectl delete gnb bologna -n ran      # Ctrl+C if it has not finished after 30 seconds
 ```
-If the command has not finished after 30 seconds, press Ctrl+C. Look at what is still there:
+Look at what is still there:
 ```bash
 kubectl get gnb,deployment,service -n ran
 kubectl get gnb bologna -n ran -o jsonpath='{.metadata.deletionTimestamp}{"  "}{.metadata.finalizers}'; echo
 ```
-**Start the operator again** and look a second time:
+Start the operator again:
+```bash
+kubectl scale deployment ran-operator -n ran-operator --replicas=1
+kubectl rollout status deployment ran-operator -n ran-operator
+```
+Wait 30 seconds, then look a second time:
 ```bash
 kubectl get gnb,deployment,service -n ran
 ```
 > Always start the operator again before you clean up.
 
-### Final questions
-- Which tests did the operator repair, and which not? Write one rule that explains all of them.
-- In Test 2, can you trust the `status` of the `GNodeB`? Who writes it, and when?
-- Why do Test 4 and Test 5 have different results? What would you add to the operator to change the result of Test 4?
-- In Test 6, why is it useful that nothing is written on the O-DU? What is the disadvantage?
-- In Test 7, what is a finalizer for? What would happen if you uninstalled the operator before deleting the `GNodeB`?
+### Questions about the tests
+Answer these questions after the tests. The numbers continue from the questions about the lab.
 
-When you have finished, do the clean-up of [step 9](#9-clean-up) (the `GNodeB` is already gone).
+9. **What the operator repairs (all the tests)**
+   - **9a.** Which tests did the operator repair by itself, and which not?
+   - **9b.** Write one rule that explains all the results.
 
----
+   *Where to look:* your table, and [`reconcile_cycle`](netconf/operator/app/ran_operator.py#L379): everything that the operator checks is there.
 
-## Assignment: A Second gNodeB and Maintenance Mode
+10. **Can you trust the status? (Test 2)**
+    - **10a.** While the operator is stopped, what do `PHASE` and `DRIFT` say after you change the address? What does `network-check` say?
+    - **10b.** Why are they different? Who writes the status of the `GNodeB`?
 
-In this assignment you create a second gNodeB, `milano`, and then add a new feature to the `GNodeB` resource: a **maintenance mode**. When a gNodeB is *paused*, the operator leaves its components alone, so that a technician can work on them by hand.
+    *Where to look:* the output of Test 2, and [where the status is written](netconf/operator/app/ran_operator.py#L357).
 
-You only edit YAML files. The operator already knows what to do when a `GNodeB` is paused, but the CRD does not have that field yet: adding it is your job.
+11. **Scaled to zero or deleted? (Tests 4 and 5)**
+    - **11.** In both tests the O-CU-CP has no pod. Why does the operator repair only one of them?
 
-Write down what you observe at every step: you need it for the report.
+    *Where to look:* [`ensure`](netconf/operator/app/ran_operator.py#L367), the function that the operator uses for every object, and [how it is used for the Deployment](netconf/operator/app/ran_operator.py#L485).
 
-### Preparation
-You need the operator, the `GNodeB` `bologna` and the `netconf-client` pod of Module 2. If you already did the clean-up, repeat steps 1 to 4 of Module 2. All commands are run **on your machine**, from the root of the repository.
+12. **A wrong request (Test 6)**
+    - **12a.** The new address of `fh` was correct. Why was it not applied?
+    - **12b.** Give one advantage and one disadvantage of this behaviour.
 
-### Step 1: create a second gNodeB
-```bash
-cp netconf/examples/gnodeb-bologna.yaml netconf/examples/gnodeb-milano.yaml
-```
-Edit `gnodeb-milano.yaml`:
-- change the name of the resource to `milano`
-- `fh` and `backhaul` are **shared** with `bologna` (same bridges, `ran-fh` and `ran-backhaul`): two gNodeBs cannot use the same address there. Change `fh` of the `o-du` to `10.0.0.2/24`, `backhaul` of the `o-cu-cp` to `10.0.2.11/24` and `backhaul` of the `o-cu-up` to `10.0.2.12/24`
-- leave the `f1-midhaul` addresses as they are, the same as `bologna`
+    *Where to look:* `.status.devices`, and [the check of the interfaces](netconf/operator/app/ran_operator.py#L406): see which devices are in the list `valid`.
 
-Apply it:
-```bash
-kubectl apply -f netconf/examples/gnodeb-milano.yaml
-kubectl get gnb -n ran -w      # Ctrl+C when milano is 3/3
-kubectl get pods -n ran
-kubectl exec -n neutralhost netconf-client -- network-check --namespace ran --prefix milano-
-```
-How many pods are there now? Did anything change for `bologna`?
+13. **Deleting without the operator (Test 7)**
+    - **13a.** Why does `kubectl delete` not finish while the operator is stopped? Look at the `finalizers` of the `GNodeB`.
+    - **13b.** What would happen if you uninstalled the operator before you delete the `GNodeB`?
 
-Both gNodeBs reach the same core network:
-```bash
-kubectl exec -n ran deploy/core-network -- ping -c 2 10.0.2.1     # O-CU-CP of bologna
-kubectl exec -n ran deploy/core-network -- ping -c 2 10.0.2.11    # O-CU-CP of milano
-```
-`10.0.1.2` is the `f1-midhaul` address of **two** O-CU-CPs, one in each gNodeB. Why is there no conflict? (Hint: `kubectl get network-attachment-definitions -n ran -o yaml | grep bridge`.)
-
-### Step 2: ask for a feature that does not exist
-Add `paused: true` to `gnodeb-milano.yaml`, under `spec:`
-```yaml
-spec:
-  paused: true
-  devices:
-    ...
-```
-```bash
-kubectl apply -f netconf/examples/gnodeb-milano.yaml
-```
-The error is long because it prints the whole resource: the important part is at the **end**. Read it. Who rejects the file, Kubernetes or the operator?
-
-### Step 3: extend the CRD
-Open `netconf/operator/helm-netconf-operator/crds/gnodeb-crd.yaml`, find `TODO (Assignment, step 3)` and replace it with the new field (indentation matters: `paused` must be aligned with `devices`):
-```yaml
-                paused:
-                  type: boolean
-```
-Helm installs the files in `crds/` only the first time, so apply the CRD yourself, then retry:
-```bash
-kubectl apply -f netconf/operator/helm-netconf-operator/crds/gnodeb-crd.yaml
-kubectl apply -f netconf/examples/gnodeb-milano.yaml
-kubectl get gnb -n ran -w      # Ctrl+C when the phase of milano changes (it can take 20 seconds)
-```
-If `kubectl apply` prints a warning about a missing `last-applied-configuration` annotation, you can ignore it. What is the phase of `milano` now?
-
-Extra: write `paused: hello` and read the error. Why is it rejected? Put `paused: true` back.
-
-### Step 4: test the maintenance mode
-Check that `milano` is `Paused` before you start.
-
-Copy the file with the wrong address into the client, and send it to the O-DU of **both** gNodeBs (`f1-midhaul` becomes `10.9.9.9`):
-```bash
-kubectl cp netconf/assignment/. neutralhost/netconf-client:/tmp/assignment
-kubectl exec -n neutralhost netconf-client -- netconf-console2 --port 830 --user admin --password admin --db running --host bologna-o-du.ran.svc.cluster.local --edit-config /tmp/assignment/wrong-ip.xml
-kubectl exec -n neutralhost netconf-client -- netconf-console2 --port 830 --user admin --password admin --db running --host milano-o-du.ran.svc.cluster.local --edit-config /tmp/assignment/wrong-ip.xml
-```
-Wait one minute, then check both:
-```bash
-kubectl exec -n neutralhost netconf-client -- network-check --namespace ran --prefix bologna-
-kubectl exec -n neutralhost netconf-client -- network-check --namespace ran --prefix milano-
-```
-(`command terminated with exit code 1` only means that `network-check` found a link that is not `OK`.)
-
-Look at the operator logs: what do the cycles of `milano` contain now, compared with those of `bologna`?
-
-Now set `paused: false` in `gnodeb-milano.yaml`, apply it, wait one minute and check `milano` again.
-
-### Step 5: show the pause in `kubectl get`
-Find `TODO (Assignment, step 5)` in the CRD and replace it with a new column, aligned with the others:
-```yaml
-        - name: Paused
-          type: boolean
-          jsonPath: .spec.paused
-```
-```bash
-kubectl apply -f netconf/operator/helm-netconf-operator/crds/gnodeb-crd.yaml
-kubectl get gnb -n ran
-```
-Why is the column empty for `bologna`?
-
-### Step 6: delete the second gNodeB
-```bash
-kubectl delete gnb milano -n ran
-kubectl get gnb,deployment,service,pods -n ran
-```
-Who deleted the pods of `milano`? Check that `bologna` is still `Ready`.
+    *Where to look:* [`on_delete`](netconf/operator/app/ran_operator.py#L331), [`kopf.adopt`](netconf/operator/app/ran_operator.py#L392) and the Kubernetes documentation about [finalizers](https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/).
 
 ### What to hand in
-- Your `gnodeb-milano.yaml` and `gnodeb-crd.yaml`
-- The output of `kubectl get gnb` and `network-check` of step 4, with `paused: true` and with `paused: false`
-- The answers to these questions:
-  1. What did you have to write to get a second gNodeB? How would you have done it by hand, without the operator?
-  2. When is the maintenance mode useful? What can go wrong if somebody forgets to turn it off?
-  3. In step 4, what is the difference between `bologna` and `milano`? Explain it with the reconciliation loop.
-  4. You added `paused` to the CRD. Would it work if the operator did not know this field? What if the operator knows it, but it is not in the CRD?
-
-**Troubleshooting tips:**
-- `unknown field "spec.paused"` after step 3: the CRD was not applied, or `paused` is not aligned with `devices`.
-- `milano` is accepted but not `Paused`: check with `kubectl get pods -n netconf-operator` that the operator is running.
-- `milano` does not exist but `bologna` changed: you forgot to change the name in the copy.
-
-When you have finished, do the clean-up of [step 9](#9-clean-up).
+One report with:
+- the answers to the [questions about the lab](#questions-about-the-lab) (1 to 8)
+- the table of the seven tests
+- the answers to the questions about the tests (9 to 13)
 
 ---
 

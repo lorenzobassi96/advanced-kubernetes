@@ -1,4 +1,4 @@
-"""NETCONF operator.
+"""RAN operator.
 
 For every `GNodeB` custom resource it:
   - creates one Multus NetworkAttachmentDefinition per link (fh, f1-midhaul,
@@ -12,7 +12,9 @@ For every `GNodeB` custom resource it:
   - connects to each device with NETCONF and configures the IPv4 address of
     its interfaces as described in the resource
   - every 20 seconds reads the configuration back and fixes any difference
-    (device restarted, address changed by hand, resource edited)
+    (device restarted, address changed by hand, resource edited). A NETCONF
+    configuration changed by somebody else is a "drift": it is logged as WARN,
+    shown in status.drift, and the right configuration is sent again
   - does nothing while spec.paused is true
 """
 import hashlib
@@ -212,6 +214,15 @@ def fmt(addrs):
     return ", ".join(f"{ip}/{prefix}" for ip, prefix in sorted(addrs)) or "no IP"
 
 
+def fmt_networks(annotation):
+    """Multus annotation -> "f1-midhaul=10.0.1.1/24, fh=10.0.0.1/24" """
+    try:
+        return ", ".join(f"{n['interface']}={' '.join(n['ips'])}"
+                         for n in json.loads(annotation)) or "no interfaces"
+    except (TypeError, ValueError, KeyError):
+        return f"an unreadable annotation ({annotation})"
+
+
 # ----------------------------------------------------------------- logs
 # The operator prints one block of lines per reconciliation cycle, with the
 # steps of the control loop:
@@ -220,6 +231,7 @@ def fmt(addrs):
 #   DESIRED  what the GNodeB asks for (spec)
 #   OBSERVE  what really exists (Kubernetes objects, NETCONF configuration)
 #   DIFF     differences between desired and observed state
+#   WARN     NETCONF drift: somebody changed the configuration of a device
 #   ACT      what the operator does to remove the differences
 #   STATUS   what it writes back in the GNodeB (status)
 LOG = logging.getLogger("gnodeb")
@@ -324,20 +336,31 @@ def on_delete(name, namespace, **_):
 
 
 # ------------------------------------------------------------- reconcile
-def reconcile(trigger, spec, name, namespace, body, patch, **_):
+def reconcile(trigger, name, namespace, body, patch, **_):
     with lock_for(namespace, name):
+        # Read the GNodeB again instead of using the copy received with the last
+        # notification: right after a change of the CRD that copy can be incomplete.
+        try:
+            spec = k8s.CustomObjectsApi().get_namespaced_custom_object(
+                GROUP, VERSION, namespace, PLURAL, name)["spec"]
+        except ApiException as e:
+            if e.status == 404:
+                return  # deleted in the meantime
+            raise
         cycle = Cycle(namespace, name, trigger)
         try:
-            phase, configured, report = reconcile_cycle(cycle, spec, name, namespace, body)
+            phase, configured, drift, report = reconcile_cycle(cycle, spec, name, namespace, body)
         except Exception as e:
             cycle.log("ERROR", f"{e} (kopf retries the cycle)", logging.ERROR)
             cycle.end()
             raise
         patch.status["phase"] = phase
+        patch.status["drift"] = drift
         if configured is not None:
             patch.status["configured"] = configured
             patch.status["devices"] = report
-        cycle.log("STATUS", f"phase={phase}" + (f", configured={configured}" if configured else ""))
+        cycle.log("STATUS", f"phase={phase}" + (f", configured={configured}" if configured else "")
+                  + f", drift={drift}")
         cycle.end()
 
 
@@ -354,7 +377,12 @@ def ensure(cycle, kind, name, read, create, namespace, manifest):
 
 
 def reconcile_cycle(cycle, spec, name, namespace, body):
-    """One pass of the control loop. Returns (phase, configured, report)."""
+    """One pass of the control loop. Returns (phase, configured, drift, report).
+
+    drift: "Yes"      the NETCONF configuration of a device had been changed
+           "No"       the configuration of all the devices was read, no drift
+           "Unknown"  at least one device could not be checked
+    """
     core = k8s.CoreV1Api()
     apps = k8s.AppsV1Api()
     custom = k8s.CustomObjectsApi()
@@ -368,7 +396,7 @@ def reconcile_cycle(cycle, spec, name, namespace, body):
     if spec.get("paused", False):
         cycle.log("DESIRED", "paused: true -> maintenance mode")
         cycle.log("DIFF", "not computed: nothing is observed or changed while paused")
-        return "Paused", None, None
+        return "Paused", None, "Unknown", None
 
     devices = spec.get("devices", [])
     links = sorted({itf["name"] for dev in devices for itf in dev.get("interfaces", [])})
@@ -419,8 +447,8 @@ def reconcile_cycle(cycle, spec, name, namespace, body):
         cycle.log("OBSERVE", "NetworkAttachmentDefinition is not a known resource type",
                   logging.ERROR)
         cycle.log("DIFF", "links cannot be created: is Multus installed?", logging.ERROR)
-        return "Error", f"0/{len(devices)}", {"links": "NetworkAttachmentDefinition not found: "
-                                                       "is Multus installed?"}
+        return "Error", f"0/{len(devices)}", "Unknown", {
+            "links": "NetworkAttachmentDefinition not found: is Multus installed?"}
     found = {item["metadata"]["labels"].get("link"): item["metadata"]["name"]
              for item in existing["items"]}
     cycle.log("OBSERVE", f"links found: {', '.join(sorted(found)) or 'none'}")
@@ -441,6 +469,8 @@ def reconcile_cycle(cycle, spec, name, namespace, body):
            core.create_namespaced_config_map, namespace, owned(yang_configmap(name, namespace)))
 
     configured = 0
+    checked = 0      # devices whose NETCONF configuration was read
+    drifted = []     # devices whose NETCONF configuration had been changed
     for dev in valid:
         device = dev["name"]
         obj_name = f"{name}-{device}"
@@ -460,13 +490,16 @@ def reconcile_cycle(cycle, spec, name, namespace, body):
         current = (dep.spec.template.metadata.annotations or {}).get(NETWORKS_ANNOTATION)
         if current != networks:
             # Multus sets the interfaces only when a pod starts.
-            cycle.log("DIFF", f"{device}: interfaces of the pod differ from the GNodeB")
-            cycle.log("ACT", f"{device}: replace Deployment {obj_name} -> the pod restarts "
-                             f"with the new interfaces")
+            cycle.log("DIFF", f"{device}: the Deployment asks Multus for "
+                              f"{fmt_networks(current)}, desired {fmt_networks(networks)}")
+            cycle.log("ACT", f"{device}: replace Deployment {obj_name} -> the pod restarts, "
+                             f"because Multus sets the interfaces only when a pod starts")
             apps.replace_namespaced_deployment(obj_name, namespace, wanted_dep)
             report[device] = "Starting"
             continue
         ready = (dep.status.ready_replicas or 0) if dep.status else 0
+        if dep.status and dep.status.observed_generation != dep.metadata.generation:
+            ready = 0  # just changed: the numbers are still those of the old pod
         cycle.log("OBSERVE", f"{device}: Deployment {ready}/{dep.spec.replicas} ready, "
                              f"Service {svc.spec.cluster_ip}")
         if not ready:
@@ -479,6 +512,7 @@ def reconcile_cycle(cycle, spec, name, namespace, body):
         try:
             with netconf_session(svc.spec.cluster_ip) as conn:
                 current = read_addresses(conn)
+                checked += 1
                 cycle.log("OBSERVE", f"{device}: NETCONF get-config: " + ", ".join(
                     f"{itf}={fmt(current.get(itf, set()))}" for itf in sorted(wanted)))
                 changes = {itf: addr for itf, addr in wanted.items()
@@ -487,14 +521,27 @@ def reconcile_cycle(cycle, spec, name, namespace, body):
                     cycle.log("DIFF", f"{device}: no difference")
                     report[device] = "Configured"
                 else:
+                    # A device that has just started has no address at all: it is
+                    # waiting for its first configuration, nobody changed it.
+                    new = not any(current.get(itf) for itf in wanted)
                     for itf, (ip, prefix) in changes.items():
                         now = current.get(itf, set())
                         state = f"is {fmt(now)}" if now else "has no IP"
                         cycle.log("DIFF", f"{device}: {itf} {state}, desired {ip}/{prefix}")
+                    if new:
+                        cycle.log("DIFF", f"{device}: new device, not configured yet (no drift)")
+                    else:
+                        drifted.append(device)
+                        cycle.log("WARN", f"{device}: NETCONF DRIFT detected on "
+                                          f"{', '.join(sorted(changes))}: the configuration was "
+                                          f"changed on the device, not in the GNodeB",
+                                  logging.WARNING)
                     conn.edit_config(target="running", config=config_xml(changes))
                     cycle.log("ACT", f"{device}: NETCONF edit-config " + ", ".join(
-                        f"{itf}={ip}/{prefix}" for itf, (ip, prefix) in changes.items()))
-                    report[device] = f"Configured ({len(changes)} fixed)"
+                        f"{itf}={ip}/{prefix}" for itf, (ip, prefix) in changes.items())
+                        + ("" if new else " -> configuration sent again, the pod is not restarted"))
+                    report[device] = (f"Configured ({len(changes)} sent)" if new else
+                                      f"Configured (drift repaired: {', '.join(sorted(changes))})")
             configured += 1
         except Exception as e:  # device not reachable yet, ...
             report[device] = f"Error: {e}"[:200]
@@ -502,4 +549,5 @@ def reconcile_cycle(cycle, spec, name, namespace, body):
                       logging.WARNING)
 
     phase = "Ready" if configured == len(devices) else "Progressing"
-    return phase, f"{configured}/{len(devices)}", report
+    drift = "Yes" if drifted else "No" if checked == len(devices) else "Unknown"
+    return phase, f"{configured}/{len(devices)}", drift, report
