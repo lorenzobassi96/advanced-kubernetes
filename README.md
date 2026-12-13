@@ -825,6 +825,7 @@ Answer every question in two or three sentences, and write its number in your re
 - `netconf-client` is not `Running`: check the events with `kubectl describe pod netconf-client -n neutralhost` (for example `ErrImagePull` if the image cannot be downloaded).
 - `network-check` reports a name resolution error: check that the Service exists (`kubectl get svc -n ran`) and the `--prefix`.
 - The `GNodeB` stays `Progressing`: read `.status.devices` and the `DIFF` lines in the operator logs (`kubectl logs -n ran-operator deploy/ran-operator`).
+- The namespace `ran` stays `Terminating`, or the deletion of the `GNodeB` never finishes, and you cannot start the operator again: remove the finalizer of the `GNodeB` by hand with `kubectl patch gnb bologna -n ran --type=merge -p '{"metadata":{"finalizers":null}}'`.
 
 ---
 
@@ -992,6 +993,7 @@ kubectl scale deployment ran-operator -n ran-operator --replicas=0
 kubectl wait --for=delete pod -l app=ran-operator -n ran-operator --timeout=60s
 kubectl delete gnb bologna -n ran      # Ctrl+C if it has not finished after 30 seconds
 ```
+`kubectl delete` can print `deleted` immediately, while it is still waiting: do not trust the message, check with `kubectl get gnb -n ran`.
 Look at what is still there:
 ```bash
 kubectl get gnb,deployment,service -n ran
