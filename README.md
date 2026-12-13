@@ -505,6 +505,12 @@ curl -sL https://raw.githubusercontent.com/k8snetworkplumbingwg/multus-cni/v4.3.
 kubectl rollout status daemonset/kube-multus-ds -n kube-system
 kubectl get crd network-attachment-definitions.k8s.cni.cncf.io
 ```
+Multus needs a few more seconds to write its configuration on the node. **Wait for it before you continue**: this command ends when it prints `multus config file is created`.
+```bash
+until kubectl logs -n kube-system daemonset/kube-multus-ds | grep "multus config file is created"; do sleep 2; done
+```
+> A pod created before this moment gets only `eth0`, without the Multus interfaces. If this happens to `core-network` and `ru-simulated` in step 2, restart them: `kubectl rollout restart deployment -n ran core-network ru-simulated`.
+
 Multus runs on every node (DaemonSet) and adds itself in front of the network plugin of the cluster: `eth0` keeps working as before.
 
 Multus uses the standard CNI plugins `bridge` and `static`, which k0s already installs in `/opt/cni/bin`:
@@ -745,7 +751,7 @@ kubectl delete gnb bologna -n ran
 kubectl get all,network-attachment-definitions -n ran      # only core-network and ru-simulated are left
 helm uninstall ran-operator -n ran-operator        # also removes core-network and ru-simulated
 kubectl delete crd gnodebs.unibo.it
-kubectl delete namespace ran neutralhost
+kubectl delete namespace ran ran-operator neutralhost
 ```
 Keep Multus installed if you want to repeat the lab. To remove it:
 ```bash
