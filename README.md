@@ -319,26 +319,38 @@ This is a simplified example taken from https://kiali.io/docs/tutorials/travels/
   4. **Inspect available data:**
 	  - Inspect Traffic/Flags/Hosts/etc data for each HTTP and TCP connection.
 
-  5. **Break a Service: edit its selector:**
-	  - A Service sends traffic to the pods whose labels match its `spec.selector`. First look at the selector of the `hotels` Service and at the labels of the `hotels` pod:
+  5. **Break a Service: make some requests fail with Istio (*fault injection*):**
+	  - You can test how an application reacts to errors without changing its code, its pods or its Services: the sidecars do it for you. In this step 20% of the requests to `hotels` will fail with the error `503`.
+	  - **Where to click in Kiali:**
+	    1. In the menu on the left, click on **Services**.
+	    2. In the *Namespace* menu at the top of the page, select `travel-agency`.
+	    3. In the list, click on the name **`hotels`**: the page of the Service opens.
+	    4. At the top right of this page, under the refresh button, open the **Actions** menu.
+	    5. Click on **Fault Injection**: the form *Create Fault Injection* opens.
+	  - Fill in the form:
+
+	  | Field | Value |
+	  |-------|-------|
+	  | *Add HTTP Delay* | off |
+	  | *Add HTTP Abort* | on |
+	  | *Abort Percentage* | `20` |
+	  | *HTTP Status Code* | `503` |
+
+	  ![Kiali form to create a fault injection on hotels](kiali-images/hotels-fault-injection.png)
+
+	  - **Create it:** click on **Preview** and read the Istio resources that Kiali is going to create. Then click on **Create**, and on **Create** again to confirm.
+	  - Open the **Traffic Graph** with the three `travel-*` namespaces, *Last 1m* and *Every 10s*. After about one minute the edge from `travels` to `hotels` becomes **red**, and its label shows the percentage of errors (about 20%):
+
+	  ![Kiali Traffic Graph with the red edge from travels to hotels](kiali-images/hotels-fault-graph.png)
+
+	  - Look at what Kiali created, and check that the Service and the pod of `hotels` did not change:
 	  ```bash
-	  kubectl get svc hotels -n travel-agency -o jsonpath='{.spec.selector}{"\n"}'
-	  kubectl get pods -n travel-agency -l app=hotels --show-labels
-	  kubectl get endpointslices -n travel-agency -l kubernetes.io/service-name=hotels
+	  kubectl get virtualservice,destinationrule -n travel-agency
+	  kubectl get virtualservice hotels -n travel-agency -o yaml
+	  kubectl get svc,pods -n travel-agency -l app=hotels
 	  ```
-	  - Now edit the Service and change the selector from `app: hotels` to a label that no pod has, e.g. `app: hotelssss`:
-	  ```bash
-	  kubectl edit svc hotels -n travel-agency
-	  ```
-	  - Check again the EndpointSlice and the Service:
-	  ```bash
-	  kubectl get endpointslices -n travel-agency -l kubernetes.io/service-name=hotels
-	  kubectl describe svc hotels -n travel-agency
-	  kubectl get pods -n travel-agency -l app=hotels
-	  ```
-	  - The ENDPOINTS column of the EndpointSlice is now empty, while the `hotels` pod is still `Running`. Wait a couple of minutes and observe the Traffic Graph in Kiali (namespaces `travel-*`, *Last 1m*): look at the edge between `travels` and `hotels` and at the error percentages of the edges coming from `travel-portal`.
-	  - **Questions:** is the Service gone? is the pod gone? what does Kiali show for `hotels`, and what is different from the case where the Service is **deleted** (`kubectl delete svc hotels -n travel-agency`)?
-	  - Restore the original selector with `kubectl edit svc hotels -n travel-agency` (`app: hotels`) and check that the endpoint comes back and the traffic resumes.
+	  - **Questions:** is the `hotels` pod broken? Who answers with the `503`, the pod or a sidecar? (Compare the edge that enters the `hotels` Service with the edge from the Service to `v1`.) Do the errors also have an effect on the edges that come from `travel-portal`?
+	  - **Remove the fault:** go back to **Services** → `hotels` → **Actions** (top right) → **Delete Traffic Routing**, and confirm with **Delete**. After about one minute the edge is green again.
 
   **Troubleshooting tips:**
   - If services do not appear in Kiali, check that all namespaces are labeled for injection and pods are healthy.
